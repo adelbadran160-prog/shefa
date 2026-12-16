@@ -71,7 +71,8 @@ Error generating stack: `+l.message+`
 var SHEFA_GUARD=/\b(cream|crm|oint\w*|gel|lotion|shampoo|spray|patch|paint|drops?|eye|ear|nasal|nose|vag\w*|pessar\w*|ovul\w*|supp\w*|enema|inhal\w*|nebul\w*|aerosol|mdi|turbuhaler|respules|lozenges?|mouth\w*|gargle|foam|soap|wash|scalp)\b/i,SHEFA_INJ=/\b(inj\w*|amp\w*|vial\w*|i\.?v\.?|i\.?m\.?|infusion|syringes?|pens?|cartridges?|prefilled|lyophilized)\b/i,SHEFA_ORAL=/\b(tab\w*|cap\w*|caps|syr\w*|susp\w*|chew\w*|f\.?c\.?|film|sachets?|granules?|oral)\b/i;
 function shefaUnits(str){
   var out=[],m;
-  var re=/((?:\d+(?:[.,]\d+)?\s*\/\s*)*\d+(?:[.,]\d+)?)\s*(ميكروجرام|مكجم|mcg|µg|ug|مجم|مغ|mg|وحدة دولية|i\.u\.|iu|جرام|جم|gm|ml|مل|g|%)/gi;
+  str=String(str).replace(/(\d),(\d{3})(?!\d)/g,"$1$2");
+  var re=/((?:\d+(?:[.,]\d+)?\s*\/\s*)*\d+(?:[.,]\d+)?)\s*(ميكروجرام|مكجم|mcg|µg|ug|مجم|مغ|mg|وحدة دولية|وحدات|وحدة|i\.u\.|iu|جرام|جم|gm|ml|مل|g|%)/gi;
   while((m=re.exec(str))!==null){
     var u=m[2].toLowerCase(),unit;
     if(/ميكرو|mcg|µg|ug/.test(u))unit='mcg';
