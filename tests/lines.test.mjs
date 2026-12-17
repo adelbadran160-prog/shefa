@@ -55,7 +55,16 @@ for (const [names, expect, notice] of cases) {
   await send('DOM.setFileInputFiles', { nodeId: q.result.nodeId, files: [FIXTURE] });
   await sleep(1200);
   await ev("(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'تم'); if (b) b.click(); return 1; })()");
-  await sleep(2500);
+  // Wait for the result area to settle instead of a fixed sleep: on a slow
+  // machine the read is still running at 2.5s, and counting then reads zero
+  // cards, which looks like an empty result but is only a race in the test.
+  let waited = 0;
+  for (; waited < 20000; waited += 500) {
+    const cards = await ev("(() => document.querySelectorAll('.rs-card').length)()");
+    const done = await ev("(() => !document.querySelector('[data-reading]') && !document.body.innerText.includes('جارٍ'))()");
+    if (cards > 1 && done) break;
+    await sleep(500);
+  }
   const n = await ev("(() => [...document.querySelectorAll('.rs-card')].filter(c => c.querySelector('.rs-row') && c.innerText.includes('تأكيد')).length - 1)()");
   const hasNotice = await ev("(() => !!document.querySelector('[data-truncated]'))()");
   console.log('case ' + idx + ': lines=' + n + ' (expected ' + expect + ') notice=' + hasNotice);
