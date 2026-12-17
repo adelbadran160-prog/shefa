@@ -1,8 +1,9 @@
 // Price truth test. Run: node tests/prices.test.mjs
 // A price of 7.00, 8.50 or 0.00 with no previous price behind it is a default
 // fill, not a price, and must read "price not available". Round prices that do
-// have history stay. The three phantom pack rows leave the catalogue, and the
-// detronin syrup price comes from the source Main gave.
+// have history stay. The three phantom pack rows leave the catalogue.
+// A price settled by two named sources shows the number with those sources and
+// the date it was settled; a price whose sources disagree shows no number at all.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,15 +47,6 @@ async function search(q) {
   await sleep(900);
   return String(await ev('document.body.innerText') || '');
 }
-const fastum = await search('fastum 50');
-console.log('fastum 50 g visible: ' + /50 gm/i.test(fastum));
-if (/50 gm/i.test(fastum)) fail.push('the phantom fastum 50 g row is still in search');
-// Disputed prices: the sources disagree, so no number is displayed. The old
-// snapshot number and the single-shop number both stop being shown.
-const disputed = await ev("(() => Object.keys(window.__SHEFA_PRICE_DISPUTED||{}))()");
-console.log('disputed entries: ' + JSON.stringify(disputed));
-if (!disputed || !disputed.includes('detronin 0.1% syrup 120ml')) fail.push('detronin is not in the disputed state');
-if (!disputed || !disputed.includes('lipidnorm co 10/10mg 10 f.c. tabs')) fail.push('lipidnorm co is not in the disputed state');
 async function openRow(q, needle) {
   await search(q);
   const clicked = await ev(`(() => { const els=[...document.querySelectorAll('div,li,a')].filter(e=>e.innerText && e.innerText.toLowerCase().includes(${JSON.stringify(needle)})); const t=els[els.length-1]; if(!t) return 'no row'; t.click(); return t.innerText.split('\\n')[0].slice(0,60); })()`);
@@ -62,82 +54,74 @@ async function openRow(q, needle) {
   return { clicked, text: String(await ev('document.body.innerText') || '') };
 }
 async function back() {
-  await ev("(() => { const b=[...document.querySelectorAll('button,a')].find(x=>/رجوع/.test(x.textContent||'')); if(b) b.click(); return 1; })()");
-  await sleep(1200);
+  await ev("(() => { const b=[...document.querySelectorAll('button,a')].find(x=>/رجوع|Back/.test(x.textContent||'')); if(b) b.click(); return 1; })()");
+  await sleep(1100);
 }
-const lipidnorm = await search('lipidnorm');
-console.log('lipidnorm list: ' + lipidnorm.split('\n').slice(8, 12).join(' | '));
-if (/١٠٦[.٫]٥/.test(lipidnorm)) fail.push('the lipidnorm co price still shows 106.50 in the list');
-if (/٢٤[.٫]٢٥/.test(lipidnorm)) fail.push('the lipidnorm co price still shows 24.25 in the list');
-const detronin = await search('detronin 0.1');
-if (/٢٥ ج/.test(detronin)) fail.push('the detronin price still shows 25 in the list');
+
+const fastum = await search('fastum 50');
+console.log('fastum 50 g visible: ' + /50 gm/i.test(fastum));
+if (/50 gm/i.test(fastum)) fail.push('the phantom fastum 50 g row is still in search');
+
+// Both prices are settled by the EDA register and pharonline, so no product is
+// in the disputed state now; the disputed path itself stays in the code.
+const src = fs.readFileSync(path.join(ROOT, 'out/main.js'), 'utf8');
+if (!src.includes('data-price-disputed')) fail.push('the disputed-price path was removed from the code instead of being left empty');
+const disputed = await ev("(() => Object.keys(window.__SHEFA_PRICE_DISPUTED||{}))()");
+console.log('disputed entries: ' + JSON.stringify(disputed));
+if (disputed && disputed.length) fail.push('a product is still in the disputed state: ' + JSON.stringify(disputed));
+
+// detronin: 25.00 from two named sources, dated 17 Dec 2026.
+const detList = await search('detronin');
+console.log('detronin list: ' + detList.split('\n').slice(8, 12).join(' | '));
+if (!/٢٥|25/.test(detList)) fail.push('the detronin price 25 is not in the list');
+if (!/فيه سعر معدّل/.test(detList)) fail.push('the list does not flag a corrected price');
 const det = await openRow('detronin 0.1', 'detronin');
 const detCard = det.text.slice(0, 1600);
+console.log('detronin card: ' + detCard.replace(/\n/g, ' | ').slice(0, 700));
 const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
 fs.writeFileSync('/tmp/detronin-card.png', Buffer.from(shot.result.data, 'base64'));
-console.log('detronin card: ' + detCard.replace(/\n/g, ' | ').slice(0, 800));
-const flagged = await ev("(() => !!document.querySelector('[data-price-disputed]'))()");
-console.log('disputed line on the card: ' + flagged);
-if (!flagged) fail.push('the detronin card does not say the sources disagree');
-const priceLine = await ev("(() => { const el=document.querySelector('[data-price-disputed]'); return el? el.textContent.trim() : ''; })()");
-console.log('price line: ' + priceLine);
-if (!/السعر محل خلاف/.test(String(priceLine))) fail.push('the price line does not say the price is in dispute (got: ' + priceLine + ')');
-if (/غير متاح|not available/.test(String(priceLine))) fail.push('the disputed price still reads as a missing price');
-if (!/السعر محل خلاف بين المصادر، مفيش رقم متفق عليه/.test(detCard)) fail.push('the history area does not carry the disputed wording');
-if (!/pharonline/.test(detCard)) fail.push('the history area does not list the sources we hold');
-if (!/١٧ ديسمبر ٢٠٢٦|2026-12-17/.test(detCard)) fail.push('the source list drops the date of the dated source');
-if (!/سجل هيئة الدواء/.test(detCard)) fail.push('the disputed area does not link the authority register');
-const chart = await ev("(() => !!document.querySelector('[data-ph=\"chart\"]'))()");
-console.log('chart on a disputed card: ' + chart);
-if (chart) fail.push('a disputed price still draws a price chart');
-if (/٢٥ ج/.test(detCard)) fail.push('the detronin card still shows a price number');
+if (!/٢٥ ج\.م|25/.test(detCard)) fail.push('the detronin card does not show 25.00');
+if (!/سجل هيئة الدواء/.test(detCard)) fail.push('the detronin source line does not name the EDA register');
+if (!/pharonline\.com/.test(detCard)) fail.push('the detronin source line does not name pharonline.com');
+if (!/١٧ ديسمبر ٢٠٢٦/.test(detCard)) fail.push('the detronin source line does not carry 17 Dec 2026');
 if (/سعر استرشادي/.test(detCard)) fail.push('the detronin card still carries the 30 Oct snapshot line');
-// The source rows are read by a pharmacist: readable, dated, deduplicated.
-const srcRows = await ev("(() => [...document.querySelectorAll('[data-price-source]')].map(x=>x.innerText.replace(/\\n/g,' ').trim()))()") || [];
-console.log('source rows: ' + JSON.stringify(srcRows));
-if (srcRows.length !== 2) fail.push('expected 2 distinct source rows after deduplication, got ' + srcRows.length);
-if (srcRows.length && !/pharonline\.com/.test(srcRows[0])) fail.push('the first source row does not name pharonline.com');
-if (srcRows.length && !/١٧ ديسمبر ٢٠٢٦/.test(srcRows[0])) fail.push('the dated source row does not show a readable Arabic date');
-if (srcRows.length > 1 && !/بدون تاريخ/.test(srcRows[1])) fail.push('the undated source row does not say the date is missing');
-if (srcRows.length > 1 && !/بيانات مجتمعية/.test(srcRows[1])) fail.push('the Arabic card does not localize the community source name');
-if (srcRows.some(r => /community source/.test(r))) fail.push('the Arabic card still shows the raw English source name');
-if (srcRows.some(r => /٢٥|85|١٠٦/.test(r))) fail.push('a source row shows a price number');
-if (/لا يوجد سعر سابق مسجل|no earlier price is recorded/.test(detCard)) fail.push('the disputed card still says no earlier price is recorded, which is the wrong reason for a disputed price');
+if (/محل خلاف/.test(detCard)) fail.push('the detronin card still says the price is in dispute');
 await back();
+
+// lipidnorm co: the registered pack is 30 tablets and the price is 106.50.
+const lipList = await search('lipidnorm');
+console.log('lipidnorm list: ' + lipList.split('\n').slice(8, 13).join(' | '));
+if (!/٣٠|30/.test(lipList)) fail.push('the lipidnorm co row does not show the registered 30-tablet pack');
+if (/١٠ f\.c|10 f\.c/.test(lipList)) fail.push('the lipidnorm co row still describes a 10-tablet pack');
+if (!/١٠٦[.٫]٥|106\.50/.test(lipList)) fail.push('the lipidnorm co price 106.50 is not in the list');
 const lip = await openRow('lipidnorm', 'lipidnorm');
 const lipCard = lip.text.slice(0, 1600);
-console.log('lipidnorm card: ' + lipCard.replace(/\n/g, ' | ').slice(0, 800));
-if (!/السعر محل خلاف/.test(lipCard)) fail.push('the lipidnorm co price line does not say the price is in dispute');
-if (!/السعر محل خلاف بين المصادر/.test(lipCard)) fail.push('the lipidnorm co history area does not carry the disputed wording');
-const lipRows = await ev("(() => [...document.querySelectorAll('[data-price-source]')].map(x=>x.innerText.replace(/\\n/g,' ').trim()))()") || [];
-console.log('lipidnorm source rows: ' + JSON.stringify(lipRows));
-if (!lipRows.some(r => /نسخة ٣٠ أكتوبر ٢٠٢٦/.test(r))) fail.push('the Arabic card does not localize the snapshot source label');
-if (lipRows.some(r => /snapshot 30 oct/i.test(r))) fail.push('the Arabic card still shows the raw snapshot source label');
-if (/١٠٦[.٫]٥|106\.50/.test(lipCard)) fail.push('the lipidnorm co card still shows 106.50');
-if (/٢٤[.٫]٢٥|24\.25/.test(lipCard)) fail.push('the lipidnorm co card still shows 24.25');
-if (!/السعر محل خلاف بين المصادر/.test(lipCard)) fail.push('the lipidnorm co card does not say the sources disagree');
+console.log('lipidnorm card: ' + lipCard.replace(/\n/g, ' | ').slice(0, 700));
+if (!/١٠٦[.٫]٥|106\.50/.test(lipCard)) fail.push('the lipidnorm co card does not show 106.50');
+if (!/سجل هيئة الدواء/.test(lipCard)) fail.push('the lipidnorm source line does not name the EDA register');
+if (!/pharonline\.com/.test(lipCard)) fail.push('the lipidnorm source line does not name pharonline.com');
+if (/محل خلاف/.test(lipCard)) fail.push('the lipidnorm card still says the price is in dispute');
 await back();
+
 // A product with one undisputed snapshot price keeps its number and its line.
 const plain = await openRow('panadol 500', 'panadol');
 const plainCard = plain.text.slice(0, 1600);
 console.log('plain card: ' + plainCard.replace(/\n/g, ' | ').slice(0, 500));
 if (!/سعر استرشادي/.test(plainCard)) fail.push('a product with a snapshot price lost its snapshot line');
-if (/مصادر السعر مختلفة/.test(plainCard)) fail.push('an undisputed price was marked as disputed');
+if (/سجل هيئة الدواء وpharonline/.test(plainCard)) fail.push('a snapshot price was labelled with a source it never had');
 if (!/ج\.م/.test(plainCard)) fail.push('a product with a snapshot price lost its number');
 await back();
-// The same rows in English, from the same records.
+
+// The same source line in English.
 await ev("(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='English'); if(b) b.click(); return 1; })()");
 await sleep(1400);
 const detEn = await openRow('detronin 0.1', 'detronin');
-const enRows = await ev("(() => [...document.querySelectorAll('[data-price-source]')].map(x=>x.innerText.replace(/\\n/g,' ').trim()))()") || [];
-console.log('english source rows: ' + JSON.stringify(enRows));
-if (!enRows.length || !/17 Dec 2026/.test(enRows[0])) fail.push('the English source row does not show a readable English date');
-if (enRows.length > 1 && !/no date/.test(enRows[1])) fail.push('the English undated source row does not say the date is missing');
-if (enRows.length > 1 && !/Community source/.test(enRows[1])) fail.push('the English card does not show the community source label');
-if (/بدون تاريخ|ديسمبر/.test(String(enRows.join(' ')))) fail.push('the English card still shows Arabic in its source rows');
-if (!/Price in dispute/.test(detEn.text)) fail.push('the English card does not say the price is in dispute');
-await ev("(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='العربية'); if(b) b.click(); return 1; })()");
-await sleep(1400);
+const enText = detEn.text.slice(0, 1600);
+console.log('english detronin card: ' + enText.replace(/\n/g, ' | ').slice(0, 500));
+if (!/This price comes from EDA register and pharonline\.com on 17 Dec 2026/.test(enText)) fail.push('the English source line does not name both sources and the date');
+if (!/25/.test(enText)) fail.push('the English card does not show the price');
+if (/dispute/i.test(enText)) fail.push('the English card still says the price is in dispute');
+
 if (fail.length) { console.log('FAIL'); fail.forEach(f => console.log(' - ' + f)); chrome.kill('SIGKILL'); server.close(); process.exit(1); }
 console.log('PASS');
 chrome.kill('SIGKILL'); server.close(); process.exit(0);

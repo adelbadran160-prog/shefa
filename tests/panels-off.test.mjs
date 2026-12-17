@@ -77,6 +77,27 @@ await ev("(() => { const b=[...document.querySelectorAll('button')].find(x=>x.te
 await sleep(1500);
 await checkUsePanels('en');
 if (!src.includes('var SHEFA_PEER_USE=false;')) fail.push('the borrowed-use switch is not off');
+// The use text we hold is Arabic. It belongs on the Arabic card only; an English
+// card shows the empty state instead of an Arabic sentence under an English caption.
+for (const lang of ['ar', 'en']) {
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` }); await sleep(2200);
+  if (lang === 'en') {
+    await ev("(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='English'); if(b) b.click(); return 1; })()");
+    await sleep(1400);
+  }
+  await ev("(() => { const i=document.querySelector('input[type=search]'); i.focus(); i.value='detronin'; i.dispatchEvent(new Event('input',{bubbles:true})); return 1; })()");
+  await sleep(900);
+  await ev("(() => { const els=[...document.querySelectorAll('div,li,a')].filter(e=>e.innerText && e.innerText.toLowerCase().includes('detronin') && e.innerText.length<200); const t=els[els.length-1]; if(t) t.click(); return 1; })()");
+  await sleep(1400);
+  const txt = String(await ev('document.body.innerText') || '');
+  const empty = lang === 'ar' ? /بيانات الاستخدام التفصيلية مش متاحة/.test(txt) : /Detailed usage information is not available/.test(txt);
+  const arabicUse = /لعلاج حالات التبول/.test(txt);
+  console.log(lang + ' detronin -> empty=' + empty + ' arabicUseText=' + arabicUse);
+  if (lang === 'ar' && !arabicUse) fail.push('the Arabic card lost its exact-product use text');
+  if (lang === 'ar' && empty) fail.push('the Arabic card shows the empty state even though we hold Arabic text');
+  if (lang === 'en' && !empty) fail.push('the English card does not show the empty state for Arabic-only use text');
+  if (lang === 'en' && arabicUse) fail.push('the English card still shows the Arabic use sentence');
+}
 // A catalogue class string is not a use: the uses block must not carry it.
 for (const [q, row] of [['Lantus', 'lantus'], ['Augmentin', 'augmentin'], ['Marevan', 'marevan']]) {
   await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` }); await sleep(2200);
