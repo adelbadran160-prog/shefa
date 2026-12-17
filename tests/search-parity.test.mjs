@@ -53,7 +53,7 @@ async function lang(name) {
 // Switch to English once, so both lists render the same way and the row
 // identities can be compared directly.
 await lang('English');
-const pairs = [['بانادول', 'panadol'], ['اوجمنتين', 'augmentin'], ['كونجستال', 'congestal']];
+const pairs = [['بانادول', 'panadol'], ['اوجمنتين', 'augmentin'], ['كونجستال', 'congestal'], ['اماريل', 'amaryl']];
 for (const [ar, en] of pairs) {
   await type(ar);
   const arRows = (await rows()).slice().sort();
@@ -69,6 +69,13 @@ for (const [ar, en] of pairs) {
   if (missing.length) fail.push(ar + ' returns rows the English query misses: ' + JSON.stringify(missing.slice(0, 3)));
   if (extra.length) fail.push(en + ' returns rows the Arabic query misses: ' + JSON.stringify(extra.slice(0, 3)));
 }
+
+// ستاماريل (Stamaril, the yellow fever vaccine) contains اماريل inside a
+// word; a match has to start at the start of a word in the row name, so the
+// Arabic query must not pick it up.
+await type('اماريل');
+const amarylAr = await ev("(() => document.body.innerText)()") || '';
+if (/ستاماريل/.test(String(amarylAr))) fail.push('اماريل still returns ستاماريل, a mid-word match');
 
 if (fail.length) { console.log('FAIL'); fail.forEach(f => console.log(' - ' + f)); chrome.kill('SIGKILL'); server.close(); process.exit(1); }
 console.log('PASS');
