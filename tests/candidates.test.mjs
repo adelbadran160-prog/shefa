@@ -62,6 +62,13 @@ const firstAdvance = flat.findIndex(t => /ادفانس|advance/i.test(t));
 if (firstAdvance !== 0) fail.push('the exact Panadol Advance product is not the first candidate (index ' + firstAdvance + ')');
 const firstConcor = flat.find(t => /كونكور|concor/i.test(t)) || '';
 if (!firstConcor || /بلس|plus|املو|amlo/i.test(firstConcor)) fail.push('the first Concor candidate is not a plain Concor product: ' + firstConcor);
+const concorRows = flat.filter(t => /كونكور|concor/i.test(t));
+const plainIdx = concorRows.findIndex(t => /^كونكور \d/.test(t));
+const variantIdx = concorRows.findIndex(t => /كور|بلس|املو|plus|amlo/i.test(t));
+if (plainIdx !== 0) fail.push('a plain Concor product is not the first Concor candidate: ' + JSON.stringify(concorRows));
+if (variantIdx >= 0 && plainIdx >= 0 && variantIdx < plainIdx) fail.push('a Concor variant outranks plain Concor');
+const bodyText = String(await ev('document.body.innerText'));
+if (!bodyText.includes('التركيز قبل التأكيد')) fail.push('no strength-missing notice above the candidates');
 console.log('candidate rows:', JSON.stringify(groups));
 if (fail.length) { console.log('FAIL'); fail.forEach(f => console.log(' - ' + f)); chrome.kill('SIGKILL'); server.close(); process.exit(1); }
 console.log('PASS');
