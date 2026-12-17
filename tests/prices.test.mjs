@@ -49,50 +49,58 @@ async function search(q) {
 const fastum = await search('fastum 50');
 console.log('fastum 50 g visible: ' + /50 gm/i.test(fastum));
 if (/50 gm/i.test(fastum)) fail.push('the phantom fastum 50 g row is still in search');
-const lipidnorm = await search('lipidnorm');
-const lines = lipidnorm.split('\n');
-const ci = lines.findIndex(l => /f\.c\./i.test(l));
-const coLine = lines.slice(Math.max(0, ci - 1), ci + 6).join(' | ');
-console.log('lipidnorm co line: ' + coLine);
-if (!/106\.50|١٠٦[.٫]٥/.test(coLine)) fail.push('the lipidnorm co price was not set to 106.50 (line: ' + coLine + ')');
-if (/24\.25|٢٤[.٫]٢٥/.test(coLine)) fail.push('the lipidnorm co row still shows the old 24.25');
-const detronin = await search('detronin 0.1');
-console.log('detronin line: ' + detronin.split('\n').filter(l => /detronin/i.test(l)).slice(0, 2).join(' | '));
-if (!/٢٥|25/.test(detronin)) fail.push('the detronin syrup price was not set to 25');
-// Price provenance: a price set from a named source must carry that source and
-// date on the card, and the 30 Oct snapshot line must not stand in for it.
+// Disputed prices: the sources disagree, so no number is displayed. The old
+// snapshot number and the single-shop number both stop being shown.
+const disputed = await ev("(() => Object.keys(window.__SHEFA_PRICE_DISPUTED||{}))()");
+console.log('disputed entries: ' + JSON.stringify(disputed));
+if (!disputed || !disputed.includes('detronin 0.1% syrup 120ml')) fail.push('detronin is not in the disputed state');
+if (!disputed || !disputed.includes('lipidnorm co 10/10mg 10 f.c. tabs')) fail.push('lipidnorm co is not in the disputed state');
 async function openRow(q, needle) {
   await search(q);
   const clicked = await ev(`(() => { const els=[...document.querySelectorAll('div,li,a')].filter(e=>e.innerText && e.innerText.toLowerCase().includes(${JSON.stringify(needle)})); const t=els[els.length-1]; if(!t) return 'no row'; t.click(); return t.innerText.split('\\n')[0].slice(0,60); })()`);
   await sleep(1400);
   return { clicked, text: String(await ev('document.body.innerText') || '') };
 }
-// The results list must not present a corrected price as if the snapshot set it.
-await search('detronin');
-const listText = String(await ev('document.body.innerText') || '');
-console.log('list header flags a corrected price: ' + /فيه سعر معدّل/.test(listText));
-if (!/فيه سعر معدّل/.test(listText)) fail.push('the results list does not flag that a corrected price is in it');
+async function back() {
+  await ev("(() => { const b=[...document.querySelectorAll('button,a')].find(x=>/رجوع/.test(x.textContent||'')); if(b) b.click(); return 1; })()");
+  await sleep(1200);
+}
+const lipidnorm = await search('lipidnorm');
+console.log('lipidnorm list: ' + lipidnorm.split('\n').slice(8, 12).join(' | '));
+if (/١٠٦[.٫]٥/.test(lipidnorm)) fail.push('the lipidnorm co price still shows 106.50 in the list');
+if (/٢٤[.٫]٢٥/.test(lipidnorm)) fail.push('the lipidnorm co price still shows 24.25 in the list');
+const detronin = await search('detronin 0.1');
+if (/٢٥ ج/.test(detronin)) fail.push('the detronin price still shows 25 in the list');
 const det = await openRow('detronin 0.1', 'detronin');
-const detCard = det.text.slice(0, 1400);
+const detCard = det.text.slice(0, 1600);
 const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
 fs.writeFileSync('/tmp/detronin-card.png', Buffer.from(shot.result.data, 'base64'));
-console.log('detronin card: ' + detCard.replace(/\n/g, ' | ').slice(0, 700));
-if (!/pharonline\.com/.test(detCard)) fail.push('the detronin card does not name the source of its price');
-if (!/١٧ ديسمبر ٢٠٢٦|17 Dec 2026/.test(detCard)) fail.push('the detronin card does not carry the date the price was set');
-if (/سعر استرشادي/.test(detCard)) fail.push('the detronin card still carries the 30 Oct snapshot line for a price set from a source');
-await ev(`(() => { const b=[...document.querySelectorAll('button,a')].find(x=>/رجوع/.test(x.textContent||'')); if(b) b.click(); return 1; })()`);
-await sleep(1200);
+console.log('detronin card: ' + detCard.replace(/\n/g, ' | ').slice(0, 800));
+const flagged = await ev("(() => !!document.querySelector('[data-price-disputed]'))()");
+console.log('disputed line on the card: ' + flagged);
+if (!flagged) fail.push('the detronin card does not say the sources disagree');
+if (!/مصادر السعر مختلفة/.test(detCard)) fail.push('the disputed line is missing its words');
+if (!/سجل هيئة الدواء/.test(detCard)) fail.push('the disputed line does not send the reader to the authority register');
+if (!/السعر غير متاح/.test(detCard)) fail.push('the disputed product does not show the price as unavailable');
+if (/٢٥ ج/.test(detCard)) fail.push('the detronin card still shows a price number');
+if (/سعر استرشادي/.test(detCard)) fail.push('the detronin card still carries the 30 Oct snapshot line');
+await back();
+const lip = await openRow('lipidnorm', 'lipidnorm');
+const lipCard = lip.text.slice(0, 1600);
+console.log('lipidnorm card: ' + lipCard.replace(/\n/g, ' | ').slice(0, 800));
+if (!/السعر غير متاح/.test(lipCard)) fail.push('the lipidnorm co card does not show the price as unavailable');
+if (/١٠٦[.٫]٥|106\.50/.test(lipCard)) fail.push('the lipidnorm co card still shows 106.50');
+if (/٢٤[.٫]٢٥|24\.25/.test(lipCard)) fail.push('the lipidnorm co card still shows 24.25');
+if (!/مصادر السعر مختلفة/.test(lipCard)) fail.push('the lipidnorm co card does not say the sources disagree');
+await back();
+// A product with one undisputed snapshot price keeps its number and its line.
 const plain = await openRow('panadol 500', 'panadol');
-const plainCard = plain.text.slice(0, 1400);
-console.log('plain card: ' + plainCard.replace(/\n/g,' | ').slice(0,700));
-console.log('plain card has snapshot line: ' + /سعر استرشادي/.test(plainCard));
+const plainCard = plain.text.slice(0, 1600);
+console.log('plain card: ' + plainCard.replace(/\n/g, ' | ').slice(0, 500));
 if (!/سعر استرشادي/.test(plainCard)) fail.push('a product with a snapshot price lost its snapshot line');
-if (/pharonline\.com/.test(plainCard)) fail.push('a product with a snapshot price was labelled with a source it never had');
-await ev(`(() => { const b=[...document.querySelectorAll('button,a')].find(x=>/رجوع/.test(x.textContent||'')); if(b) b.click(); return 1; })()`);
-await sleep(1000);
-const plainList = await (async () => { await search('panadol'); return String(await ev('document.body.innerText') || ''); })();
-console.log('plain list flags a corrected price: ' + /فيه سعر معدّل/.test(plainList));
-if (/فيه سعر معدّل/.test(plainList)) fail.push('a search with no corrected price still claims one');
+if (/مصادر السعر مختلفة/.test(plainCard)) fail.push('an undisputed price was marked as disputed');
+if (!/ج\.م/.test(plainCard)) fail.push('a product with a snapshot price lost its number');
+await back();
 if (fail.length) { console.log('FAIL'); fail.forEach(f => console.log(' - ' + f)); chrome.kill('SIGKILL'); server.close(); process.exit(1); }
 console.log('PASS');
 chrome.kill('SIGKILL'); server.close(); process.exit(0);
