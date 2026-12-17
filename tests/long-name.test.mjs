@@ -71,6 +71,36 @@ const enRej = await ev("(() => { const m=document.querySelector('[data-rejected]
 console.log('rejected notice (en): ' + String(enRej).slice(0, 200));
 if (!/could not use as a medicine name/.test(String(enRej))) fail.push('the English rejected-line notice is missing');
 
+// The pack the reader stated narrows the suggestions; without one, both are offered.
+async function runOne(line) {
+  const st = `(() => { const of = window.fetch;
+  window.fetch = async function (u, o) { const url = String(u && u.url || u);
+    if (url.indexOf('shefa-reader.shefa-pharmacy.workers.dev') < 0) return of.apply(this, arguments);
+    const drugs = [${JSON.stringify(line)}].map(n => ({ name: n, strength: '', confidence: 'high', form: '', expiry: '', starts: '', ends: '', letters: 0, illegible: false }));
+    return new Response(JSON.stringify({ ok: true, model: 'test', result: { drugs, labs: [] } }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }; })()`;
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: st });
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` }); await sleep(2800);
+  await ev("(() => { const b=[...document.querySelectorAll('button')].find(x=>/تصوير/.test(x.textContent||'')); if(b) b.click(); return 1; })()"); await sleep(700);
+  const d2 = await send('DOM.getDocument', { depth: -1 });
+  const q2 = await send('DOM.querySelector', { nodeId: d2.result.root.nodeId, selector: 'input[type=file]' });
+  await send('DOM.setFileInputFiles', { nodeId: q2.result.nodeId, files: [FIXTURE] }); await sleep(1200);
+  await ev("(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='تم'); if(b) b.click(); return 1; })()");
+  for (let w = 0; w < 20000; w += 500) { const n = await ev("(() => document.body.innerText.length)()"); if (n > 400) break; await sleep(500); }
+  await sleep(1500);
+  return String(await ev('document.body.innerText') || '');
+}
+const withPack = await runOne('panadol advance 500 mg 24 tabs');
+const off24 = /بانادول ادفانس 500مجم 24 قرص/.test(withPack);
+const off48 = /بانادول ادفانس 500مجم 48 قرص/.test(withPack);
+console.log('24 pack stated -> 24 offered: ' + off24 + ', 48 offered: ' + off48);
+if (!off24) fail.push('the pack the reader stated (24) is not offered');
+if (off48) fail.push('the 48 pack is still offered although the reader stated 24');
+const noPack = await runOne('panadol advance 500 mg');
+console.log('no pack stated -> 24 offered: ' + /بانادول ادفانس 500مجم 24 قرص/.test(noPack) + ', 48 offered: ' + /بانادول ادفانس 500مجم 48 قرص/.test(noPack));
+if (!/بانادول ادفانس 500مجم 48 قرص/.test(noPack)) fail.push('without a stated pack the suggestion list was narrowed anyway');
+
+
 if (fail.length) { console.log('FAIL'); fail.forEach(f => console.log(' - ' + f)); chrome.kill('SIGKILL'); server.close(); process.exit(1); }
 console.log('PASS');
 chrome.kill('SIGKILL'); server.close(); process.exit(0);

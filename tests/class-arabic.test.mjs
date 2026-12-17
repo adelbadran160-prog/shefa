@@ -88,7 +88,9 @@ await lang('العربية');
 await openRow('glamy lab purifying foam cleanser', 'glamy lab purifying foam cleanser');
 const skinArCls = await classLine();
 console.log('glamy class (ar): ' + skinArCls);
-if (!/skin care/i.test(skinArCls)) fail.push('a class term with no Arabic entry was dropped instead of kept in English');
+if (/skin care/i.test(skinArCls)) fail.push('the Arabic class line still shows an English term that has an Arabic word');
+if (!/العناية بالبشرة/.test(skinArCls)) fail.push('a class term with a settled Arabic word is not shown in Arabic');
+if (/[A-Za-z]{4,}/.test(skinArCls.replace(/Skin Care/gi, '')) && !/[\u0600-\u06FF]/.test(skinArCls)) fail.push('the Arabic class line carries no Arabic at all');
 if (skinArCls.split(' · ').map(s => s.trim()).filter(Boolean).length !== skinAr.split(' · ').map(s => s.trim()).filter(Boolean).length) fail.push('the Arabic class line lost a term the English line shows');
 
 if (fail.length) { console.log('FAIL'); fail.forEach(f => console.log(' - ' + f)); chrome.kill('SIGKILL'); server.close(); process.exit(1); }
