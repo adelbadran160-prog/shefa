@@ -82,6 +82,7 @@ const STRENGTH_CASES = [
   { name: 'Janumet', strength: '50-1000 mg', expect: /50\/1000/, display: '50/1000 mg' },
   { name: 'Janumet', strength: '٥٠/١٠٠٠ مجم', expect: /50\/1000/, display: '50/1000 mg' },
   { name: 'Janumet', strength: '50/1000', expect: /50\/1000/, display: '50/1000', variants: true },
+  { name: 'Euthyrox', strength: '50 mg', expect: /^يوثيروكس 50/, display: '50 mg', unitLabel: true },
 ];
 for (const c of STRENGTH_CASES) {
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__LINES=${JSON.stringify([[c.name, c.strength]])};` });
@@ -104,6 +105,11 @@ for (const c of STRENGTH_CASES) {
     if (seen.includes('التركيز قبل التأكيد')) fail.push('a strength was read (' + c.strength + ') but the missing-strength notice still shows');
     if (c.expect && !c.expect.test(first)) fail.push('strength ' + c.strength + ' for ' + c.name + ' is not the first row: ' + first);
     if (c.variants && !/تركيز مختلف/.test((rows || []).slice(1).join(' '))) fail.push('other strengths are not labelled as different for ' + c.strength + ': ' + JSON.stringify(rows));
+    if (c.unitLabel) {
+      const first = (rows || [])[0] || '';
+      if (!/الوحدة مختلفة/.test(first)) fail.push('a same number in a different unit is not labelled as a unit difference: ' + first);
+      if (/تركيز مختلف/.test(first)) fail.push('a same number in a different unit is labelled as a different strength: ' + first);
+    }
   } else if (!c.expect.test(first)) fail.push('strength ' + c.strength + ' for ' + c.name + ' is not the first row: ' + first);
 }
 // Duplicate lines: the same drug returned twice on one read is one line, but
