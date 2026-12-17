@@ -73,7 +73,7 @@ Error generating stack: `+l.message+`
  // The three phantom pack rows are removed from the catalogue entirely: their
  // real packs are already in the file with prices.
  var PHANTOM={"fastum 2.5% topical gel 50 gm":1,"amiron 200 mg 10 tablets":1,"halonace 5mg/ml i.m./i.v.amp":1};
- var FIX={"detronin 0.1% syrup 120ml":25};
+ var FIX={"detronin 0.1% syrup 120ml":25,"lipidnorm co 10/10mg 10 f.c. tabs":106.5};
  var keep=[],hidden=[];
  for(var i=0;i<rb.length;i++){
   var r=rb[i],nm=String(r[0]||"").toLowerCase();

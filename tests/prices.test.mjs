@@ -49,6 +49,13 @@ async function search(q) {
 const fastum = await search('fastum 50');
 console.log('fastum 50 g visible: ' + /50 gm/i.test(fastum));
 if (/50 gm/i.test(fastum)) fail.push('the phantom fastum 50 g row is still in search');
+const lipidnorm = await search('lipidnorm');
+const lines = lipidnorm.split('\n');
+const ci = lines.findIndex(l => /f\.c\./i.test(l));
+const coLine = lines.slice(Math.max(0, ci - 1), ci + 6).join(' | ');
+console.log('lipidnorm co line: ' + coLine);
+if (!/106\.50|١٠٦[.٫]٥/.test(coLine)) fail.push('the lipidnorm co price was not set to 106.50 (line: ' + coLine + ')');
+if (/24\.25|٢٤[.٫]٢٥/.test(coLine)) fail.push('the lipidnorm co row still shows the old 24.25');
 const detronin = await search('detronin 0.1');
 console.log('detronin line: ' + detronin.split('\n').filter(l => /detronin/i.test(l)).slice(0, 2).join(' | '));
 if (!/٢٥|25/.test(detronin)) fail.push('the detronin syrup price was not set to 25');
