@@ -51,6 +51,33 @@ for (const [q, row] of [['Lantus', 'solo'], ['Ozurdex', '0.7'], ['Emthexate', '1
   if (depth) fail.push(q + ': the medical depth panel is still on screen');
   if (qa) fail.push(q + ': the Q&A panel is still on screen');
 }
+// The fallback that borrowed another product's use text is off too: a wrong
+// indication next to a medicine is worse than a blank space, in any language.
+const FALLBACK = [/منتجات تانية بنفس المادة الفعالة موصوفة كده/, /النص لمنتجات أخرى وليس لهذا المنتج/, /Other products with the same active ingredient are described as/, /The text belongs to other products, not this one/];
+const PRODUCTS = [['Lantus', 'lantus'], ['Panadol Advance', 'panadol advance'], ['Marevan', 'marevan'], ['Augmentin', 'augmentin'], ['Ozurdex', 'ozurdex']];
+async function checkUsePanels(lang) {
+  for (const [q, row] of PRODUCTS) {
+    await ev(`(() => { const i=document.querySelector('input[type=search]'); if(!i) return 0; i.focus(); i.value=${JSON.stringify(q)}; i.dispatchEvent(new Event('input',{bubbles:true})); return 1; })()`);
+    await sleep(900);
+    await ev(`(() => { const els=[...document.querySelectorAll('div,li,a')].filter(e=>e.innerText && e.innerText.toLowerCase().includes(${JSON.stringify(row)}) && e.innerText.length<200); const t=els[els.length-1]; if(t) t.click(); return 1; })()`);
+    await sleep(1300);
+    const txt = String(await ev('document.body.innerText') || '');
+    const opened = /المادة الفعالة|Active ingredient/.test(txt);
+    if (!opened) fail.push(lang + ': the ' + q + ' card did not open, so nothing was verified');
+    const hit = FALLBACK.some(r => r.test(txt));
+    console.log(lang + ' ' + q + ' -> opened=' + opened + ' borrowedUse=' + hit);
+    if (hit) fail.push(lang + ': ' + q + ' still shows another product\'s use text');
+    await ev("(() => { const b=[...document.querySelectorAll('button,a')].find(x=>/رجوع|Back/.test(x.textContent||'')); if(b) b.click(); return 1; })()");
+    await sleep(900);
+  }
+}
+await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` }); await sleep(2500);
+await checkUsePanels('ar');
+await ev("(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='English'); if(b) b.click(); return 1; })()");
+await sleep(1500);
+await checkUsePanels('en');
+if (!src.includes('var SHEFA_PEER_USE=false;')) fail.push('the borrowed-use switch is not off');
+
 // The general-use note that was written with AI help claimed a use for a
 // molecule with no source the pharmacist can check. It is off: those cards show
 // nothing rather than a claim.

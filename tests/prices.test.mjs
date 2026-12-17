@@ -92,6 +92,14 @@ console.log('chart on a disputed card: ' + chart);
 if (chart) fail.push('a disputed price still draws a price chart');
 if (/٢٥ ج/.test(detCard)) fail.push('the detronin card still shows a price number');
 if (/سعر استرشادي/.test(detCard)) fail.push('the detronin card still carries the 30 Oct snapshot line');
+// The source rows are read by a pharmacist: readable, dated, deduplicated.
+const srcRows = await ev("(() => [...document.querySelectorAll('[data-price-source]')].map(x=>x.innerText.replace(/\\n/g,' ').trim()))()") || [];
+console.log('source rows: ' + JSON.stringify(srcRows));
+if (srcRows.length !== 2) fail.push('expected 2 distinct source rows after deduplication, got ' + srcRows.length);
+if (srcRows.length && !/pharonline\.com/.test(srcRows[0])) fail.push('the first source row does not name pharonline.com');
+if (srcRows.length && !/١٧ ديسمبر ٢٠٢٦/.test(srcRows[0])) fail.push('the dated source row does not show a readable Arabic date');
+if (srcRows.length > 1 && !/بدون تاريخ/.test(srcRows[1])) fail.push('the undated source row does not say the date is missing');
+if (srcRows.some(r => /٢٥|85|١٠٦/.test(r))) fail.push('a source row shows a price number');
 if (/لا يوجد سعر سابق مسجل|no earlier price is recorded/.test(detCard)) fail.push('the disputed card still says no earlier price is recorded, which is the wrong reason for a disputed price');
 await back();
 const lip = await openRow('lipidnorm', 'lipidnorm');
@@ -111,6 +119,18 @@ if (!/سعر استرشادي/.test(plainCard)) fail.push('a product with a snap
 if (/مصادر السعر مختلفة/.test(plainCard)) fail.push('an undisputed price was marked as disputed');
 if (!/ج\.م/.test(plainCard)) fail.push('a product with a snapshot price lost its number');
 await back();
+// The same rows in English, from the same records.
+await ev("(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='English'); if(b) b.click(); return 1; })()");
+await sleep(1400);
+const detEn = await openRow('detronin 0.1', 'detronin');
+const enRows = await ev("(() => [...document.querySelectorAll('[data-price-source]')].map(x=>x.innerText.replace(/\\n/g,' ').trim()))()") || [];
+console.log('english source rows: ' + JSON.stringify(enRows));
+if (!enRows.length || !/17 Dec 2026/.test(enRows[0])) fail.push('the English source row does not show a readable English date');
+if (enRows.length > 1 && !/no date/.test(enRows[1])) fail.push('the English undated source row does not say the date is missing');
+if (/بدون تاريخ|ديسمبر/.test(String(enRows.join(' ')))) fail.push('the English card still shows Arabic in its source rows');
+if (!/Price in dispute/.test(detEn.text)) fail.push('the English card does not say the price is in dispute');
+await ev("(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='العربية'); if(b) b.click(); return 1; })()");
+await sleep(1400);
 if (fail.length) { console.log('FAIL'); fail.forEach(f => console.log(' - ' + f)); chrome.kill('SIGKILL'); server.close(); process.exit(1); }
 console.log('PASS');
 chrome.kill('SIGKILL'); server.close(); process.exit(0);
