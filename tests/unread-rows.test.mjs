@@ -35,7 +35,7 @@ await send('Page.enable'); await send('Runtime.enable'); await send('DOM.enable'
 await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
 
 const fail = [];
-const LINES = ['panadol advance 500 mg', 'note: take after food', 'see below -> continue'];
+const LINES = ['panadol advance 500 mg', 'note: take after food', 'see below -> continue', 'zafronil هذا غير موجود بصيغة واضحة'];
 const stub = `(() => { const of = window.fetch;
   window.fetch = async function (u, o) { const url = String(u && u.url || u);
     if (url.indexOf('shefa-reader.shefa-pharmacy.workers.dev') < 0) return of.apply(this, arguments);
@@ -58,9 +58,9 @@ async function check(lang) {
   const tags = await ev("(() => (document.body.innerText.match(/مش متأكد|Not sure/g)||[]).length)()");
   const banner = String(await ev("(() => { const m=document.querySelector('[data-rejected]'); return m?m.innerText:''; })()") || '');
   console.log(lang + ': inputs=' + inputs + ' texts=' + JSON.stringify(texts) + ' notsure=' + tags + ' banner=' + banner.slice(0, 120));
-  if (inputs !== 2) fail.push(lang + ': ' + inputs + ' unread rows for two unusable lines, expected 2');
-  if (texts.length !== 2) fail.push(lang + ': the unread rows do not each carry their line text');
-  if (!texts.some(t => /take after food/.test(t)) || !texts.some(t => /see below/.test(t))) fail.push(lang + ': the unread rows do not name the line each one belongs to');
+  if (inputs !== 3) fail.push(lang + ': ' + inputs + ' unread rows for three unusable lines, expected 3');
+  if (texts.length !== 3) fail.push(lang + ': the unread rows do not each carry their line text');
+  if (!texts.some(t => /take after food/.test(t)) || !texts.some(t => /see below/.test(t)) || !texts.some(t => /zafronil/.test(t))) fail.push(lang + ': the unread rows do not name the line each one belongs to');
   if (tags !== 0) fail.push(lang + ': a false "not sure" tag is on the unread rows (' + tags + ')');
   if (lang === 'ar') { if (!/تحت/.test(banner)) fail.push('the banner does not point at the boxes below it'); }
   else { if (!/boxes below/.test(banner)) fail.push('the English banner does not point at the boxes below it'); }
