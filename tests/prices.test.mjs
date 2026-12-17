@@ -59,6 +59,40 @@ if (/24\.25|٢٤[.٫]٢٥/.test(coLine)) fail.push('the lipidnorm co row still s
 const detronin = await search('detronin 0.1');
 console.log('detronin line: ' + detronin.split('\n').filter(l => /detronin/i.test(l)).slice(0, 2).join(' | '));
 if (!/٢٥|25/.test(detronin)) fail.push('the detronin syrup price was not set to 25');
+// Price provenance: a price set from a named source must carry that source and
+// date on the card, and the 30 Oct snapshot line must not stand in for it.
+async function openRow(q, needle) {
+  await search(q);
+  const clicked = await ev(`(() => { const els=[...document.querySelectorAll('div,li,a')].filter(e=>e.innerText && e.innerText.toLowerCase().includes(${JSON.stringify(needle)})); const t=els[els.length-1]; if(!t) return 'no row'; t.click(); return t.innerText.split('\\n')[0].slice(0,60); })()`);
+  await sleep(1400);
+  return { clicked, text: String(await ev('document.body.innerText') || '') };
+}
+// The results list must not present a corrected price as if the snapshot set it.
+await search('detronin');
+const listText = String(await ev('document.body.innerText') || '');
+console.log('list header flags a corrected price: ' + /فيه سعر معدّل/.test(listText));
+if (!/فيه سعر معدّل/.test(listText)) fail.push('the results list does not flag that a corrected price is in it');
+const det = await openRow('detronin 0.1', 'detronin');
+const detCard = det.text.slice(0, 1400);
+const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
+fs.writeFileSync('/tmp/detronin-card.png', Buffer.from(shot.result.data, 'base64'));
+console.log('detronin card: ' + detCard.replace(/\n/g, ' | ').slice(0, 700));
+if (!/pharonline\.com/.test(detCard)) fail.push('the detronin card does not name the source of its price');
+if (!/١٧ ديسمبر ٢٠٢٦|17 Dec 2026/.test(detCard)) fail.push('the detronin card does not carry the date the price was set');
+if (/سعر استرشادي/.test(detCard)) fail.push('the detronin card still carries the 30 Oct snapshot line for a price set from a source');
+await ev(`(() => { const b=[...document.querySelectorAll('button,a')].find(x=>/رجوع/.test(x.textContent||'')); if(b) b.click(); return 1; })()`);
+await sleep(1200);
+const plain = await openRow('panadol 500', 'panadol');
+const plainCard = plain.text.slice(0, 1400);
+console.log('plain card: ' + plainCard.replace(/\n/g,' | ').slice(0,700));
+console.log('plain card has snapshot line: ' + /سعر استرشادي/.test(plainCard));
+if (!/سعر استرشادي/.test(plainCard)) fail.push('a product with a snapshot price lost its snapshot line');
+if (/pharonline\.com/.test(plainCard)) fail.push('a product with a snapshot price was labelled with a source it never had');
+await ev(`(() => { const b=[...document.querySelectorAll('button,a')].find(x=>/رجوع/.test(x.textContent||'')); if(b) b.click(); return 1; })()`);
+await sleep(1000);
+const plainList = await (async () => { await search('panadol'); return String(await ev('document.body.innerText') || ''); })();
+console.log('plain list flags a corrected price: ' + /فيه سعر معدّل/.test(plainList));
+if (/فيه سعر معدّل/.test(plainList)) fail.push('a search with no corrected price still claims one');
 if (fail.length) { console.log('FAIL'); fail.forEach(f => console.log(' - ' + f)); chrome.kill('SIGKILL'); server.close(); process.exit(1); }
 console.log('PASS');
 chrome.kill('SIGKILL'); server.close(); process.exit(0);
