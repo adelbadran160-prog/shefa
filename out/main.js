@@ -115,7 +115,7 @@ function shefaStrengthOk(nm,r){
   var scope=shefaUnits(((r.d||'').split('\n')[0])||'');
   if(!scope.length)return true;
   var prod=shefaUnits(nm);
-  if(!prod.length)return true;
+  if(!prod.length)return false;
   function pick(arr,u){ return arr.filter(function(x){return x.u===u}); }
   var sIu=pick(scope,'iu'),pIu=pick(prod,'iu');
   if(sIu.length&&pIu.length){ for(var i=0;i<sIu.length;i++)for(var j=0;j<pIu.length;j++) if(SHEFA_near(sIu[i].v,pIu[j].v)) return true; return false; }
