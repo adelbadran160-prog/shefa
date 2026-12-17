@@ -37,6 +37,7 @@ const fail = [];
 const src = fs.readFileSync(path.join(ROOT, 'out/main.js'), 'utf8');
 if (!src.includes('var SHEFA_DEPTH_PANEL=false;')) fail.push('the medical depth switch is not off');
 if (!src.includes('var SHEFA_QA_PANEL=false;')) fail.push('the Q&A switch is not off');
+if (!src.includes('var SHEFA_AI_USE=false;')) fail.push('the AI general-use switch is not off');
 
 for (const [q, row] of [['Lantus', 'solo'], ['Ozurdex', '0.7'], ['Emthexate', '100']]) {
   await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` }); await sleep(2200);
@@ -49,6 +50,20 @@ for (const [q, row] of [['Lantus', 'solo'], ['Ozurdex', '0.7'], ['Emthexate', '1
   console.log(q + ' -> depth=' + depth + ' qa=' + qa + ' clicked=' + JSON.stringify(clicked));
   if (depth) fail.push(q + ': the medical depth panel is still on screen');
   if (qa) fail.push(q + ': the Q&A panel is still on screen');
+}
+// The general-use note that was written with AI help claimed a use for a
+// molecule with no source the pharmacist can check. It is off: those cards show
+// nothing rather than a claim.
+for (const [q, row] of [['Panadol Advance', 'advance'], ['Augmentin', 'augmentin']]) {
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` }); await sleep(2200);
+  await ev(`(() => { const i=document.querySelector('input[type=search]'); i.focus(); i.value=${JSON.stringify(q)}; i.dispatchEvent(new Event('input',{bubbles:true})); return 1; })()`);
+  await sleep(1000);
+  await ev(`(() => { const els=[...document.querySelectorAll('div,li,a')].filter(e=>e.innerText && e.innerText.toLowerCase().includes(${JSON.stringify(row)}) && e.innerText.length<200); const t=els[els.length-1]; if(t) t.click(); return 1; })()`);
+  await sleep(1500);
+  const txt = String(await ev('document.body.innerText') || '');
+  const aiNote = /بمساعدة الذكاء الاصطناعي|Written with AI help/.test(txt);
+  console.log(q + ' -> aiNote=' + aiNote);
+  if (aiNote) fail.push(q + ': the AI-written general-use note is still on the card');
 }
 if (fail.length) { console.log('FAIL'); fail.forEach(f => console.log(' - ' + f)); chrome.kill('SIGKILL'); server.close(); process.exit(1); }
 console.log('PASS');

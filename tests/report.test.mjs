@@ -84,6 +84,29 @@ fs.writeFileSync('/tmp/reports-settings.png', Buffer.from(shot.result.data, 'bas
 console.log('settings rows: ' + rows);
 if (!rows) fail.push('the saved report is not visible in settings');
 if (!/مفيش إرسال تلقائي|Nothing is sent anywhere automatically|مش بيتبعت لوحده/.test(listText)) fail.push('settings does not say the reports are not sent anywhere');
+if (!/مصادره متعارضة/.test(listText)) fail.push('the settings drug-data note does not state the disputed-price rule');
+// The same screen in English must not show the Arabic reason, and the copied
+// text must use the readable label rather than the builder's key.
+// switch the UI language; settings stays open, so only open it if it closed
+await ev("(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='English'); if(b) b.click(); return 1; })()");
+await sleep(1500);
+if (!(await ev("(() => !!document.querySelector('[data-reports]'))()"))) {
+  await ev("(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='⚙'); if(b) b.click(); return 1; })()");
+  await sleep(1500);
+}
+console.log('settings open: ' + await ev("(() => !!document.querySelector('[data-reports]'))()"));
+const enRow = await ev("(() => { const r=document.querySelector('[data-report-row]'); return r? r.innerText : ''; })()");
+console.log('english row: ' + JSON.stringify(String(enRow)).slice(0,200));
+if (!/The price on the pack is different/.test(String(enRow))) fail.push('the English settings row does not use the English reason');
+if (/السعر على العلبة/.test(String(enRow))) fail.push('the English settings row still shows the Arabic reason');
+await ev("(() => { window.__copied=''; navigator.clipboard.writeText=function(x){window.__copied=String(x)}; const b=document.querySelector('[data-reports-copy]'); if(b) b.click(); return 1; })()");
+await sleep(500);
+const copied = await ev("(() => { try { return JSON.stringify(String(window.__copied||'')); } catch(e) { return 'ERR'; } })()");
+console.log('copied: ' + String(copied).slice(0, 200));
+if (!/The price on the pack is different/.test(String(copied))) fail.push('the copied text does not use the readable reason');
+if (/(^|\| )price( \||$)/.test(String(copied))) fail.push('the copied text still writes the raw reason key');
+const enSettings = String(await ev('document.body.innerText') || '');
+if (!/sources disagree shows no number/.test(enSettings)) fail.push('the English settings drug-data note does not state the disputed-price rule');
 if (fail.length) { console.log('FAIL'); fail.forEach(f => console.log(' - ' + f)); chrome.kill('SIGKILL'); server.close(); process.exit(1); }
 console.log('PASS');
 chrome.kill('SIGKILL'); server.close(); process.exit(0);
