@@ -182,8 +182,21 @@ function Xd({items:a,L:i}){let e=i==="ar",[D,t]=(0,Oa.useState)(null);(0,Oa.useE
   if(!/^[\p{L}\p{N}][\p{L}\p{N}\s.'\/+-]*$/u.test(s))return "";
   if((s.match(/\p{L}/gu)||[]).length<2)return "";
   return s};
- const STR=v=>{const s=T(v);if(!s||s.length>14)return "";
-  return /^\d+(?:[.,]\d+)?(?:\s?\/\s?\d+(?:[.,]\d+)?)?\s?(?:mg|mcg|µg|g|ml|iu|%|meq)(?:\s?\/\s?\d*(?:ml|g))?$/i.test(s)?s:""};
+ const STR=v=>{let s=T(v);
+  s=s.replace(/[\u0660-\u0669]/g,d=>String.fromCharCode(d.charCodeAt(0)-1584)).replace(/[\u06F0-\u06F9]/g,d=>String.fromCharCode(d.charCodeAt(0)-1728));
+  s=s.replace(/(\d)\s*[-\u2013\u2014]\s*(?=\d)/g,"$1/");
+  s=s.replace(/ميكرو ?جرام|مكجم/g,"mcg").replace(/ملي ?جرام|مللي ?جرام|ملجرام|ملجم|ملغم|ملغ|مجم|مغ/g,"mg").replace(/وحدة دولية/g,"iu").replace(/جرام|جم/g,"g").replace(/مل/g,"ml").replace(/\s+/g," ").trim();
+  if(!s||s.length>20)return "";
+  const N="\\d+(?:[.,]\\d+)?",U="(?:mg|mcg|µg|g|ml|iu|%|meq)",P=new RegExp("^("+N+")\\s?("+U+")?$","i");
+  const tk=s.split("/").map(x=>x.trim());
+  if(!tk.length||tk.length>3)return "";
+  const ps=tk.map(x=>{const m=P.exec(x);return m?{n:m[1],u:String(m[2]||"").toLowerCase()}:null});
+  if(ps.some(x=>!x))return "";
+  const us=ps.map(x=>x.u).filter(Boolean),last=us.length?us[us.length-1]:"",uniq=[...new Set(us)];
+  if(!us.length){if(ps.length<2)return "";return ps.map(x=>x.n).join("/")}
+  if(ps.some(x=>x.u&&x.u!==last&&!(last==="ml"||last==="g")))return "";
+  const out=uniq.length===1?ps.map(x=>x.n).join("/")+" "+uniq[0]:ps.map(x=>x.n+(x.u?" "+x.u:"")).join("/");
+  return out.length>16?"":out};
  const FORM=v=>{const s=T(v).toLowerCase();
   return /^(?:tab|tabs|tablet|tablets|cap|caps|capsule|capsules|susp|suspension|syr|syrup|drop|drops|supp|suppositor(?:y|ies)|cream|ointment|gel|inj|injection|sachet|spray|inhaler|solution|lotion)$/.test(s)?s:""};
  const EXP=v=>{const s=T(v);return /^(?:\d{1,2}\/\d{2,4}|\d{4}-\d{2}(?:-\d{2})?)$/.test(s)?s:""};
@@ -260,6 +273,7 @@ if(Wa=0,/[*?]/.test(a)&&a.replace(/[*?\s]/g,"").length>=1)return Kv(a);let i=ui(
  var ln=String(line||"").toLowerCase().replace(/\s+/g," ").trim();
  var unit=/\d+(?:[.,]\d+)?\s*(?:mg|mcg|gm|g|ml|iu|%)/;
  var st=(ln.match(unit)||[""])[0].replace(/\s+/g,"");
+ if(!st){var uc=ln.match(/\d+(?:[.,]\d+)?\s*\/\s*\d+(?:[.,]\d+)?/);if(uc)st=uc[0].replace(/\s+/g,"");}
  var nonMed=/\b(soap|shampoo|toothpaste|mouthwash|deodorant|shaving|cream|lotion|gel)\b|صابون|شامبو|كريم/;
  function toks(x){return (String(x||"").toLowerCase().match(/[a-z]{3,}/g)||[]).filter(function(w){return !/^(tab|tabs|tablet|tablets|cap|caps|capsule|capsules|susp|suspension|syr|syrup|odf|sachet|sachets|drop|drops|amp|amps|vial|inj|spray|gel|cream|the|and|with|for|per)$/.test(w)})}
  var readToks=toks(ln),readWords={};
@@ -295,7 +309,9 @@ if(Wa=0,/[*?]/.test(a)&&a.replace(/[*?\s]/g,"").length>=1)return Kv(a);let i=ui(
    var d="";
    if(String(E[j][2])!==String(E[ref][2]))d="combo";
    else if(st){var sj=(String(E[j][0]||"").toLowerCase().match(unit)||[""])[0].replace(/\s+/g,"");
-    if(sj&&sj!==st)d="strength"}
+    if(sj){
+     if(/[a-z%]/.test(st)){if(sj!==st)d="strength"}
+     else{var nz=function(x){return (String(x).match(/\d+(?:[.,]\d+)?/g)||[])};var nb=nz(st),na=nz(E[j][0]);if(!nb.every(function(v){return na.indexOf(v)>=0}))d="strength"}}}
    else if(fr(E[j][0])!==fr(E[ref][0])||er(E[j][0])!==er(E[ref][0]))d="form";
    else if((xs[j]||0)>0)d="line";
    if(d)c.diff[j]=d}

@@ -78,6 +78,10 @@ const STRENGTH_CASES = [
   { name: 'Brufen', strength: '400 mg', expect: /^بروفين 400/ },
   { name: 'Amaryl', strength: '4 mg', expect: /^اماريل 4/ },
   { name: 'Euthyrox', strength: '50 mcg', expect: /^يوثيروكس 50/ },
+  // A strength the reader can see is never thrown away, whatever shape it arrives in.
+  { name: 'Janumet', strength: '50-1000 mg', expect: /50\/1000/, display: '50/1000 mg' },
+  { name: 'Janumet', strength: '٥٠/١٠٠٠ مجم', expect: /50\/1000/, display: '50/1000 mg' },
+  { name: 'Janumet', strength: '50/1000', expect: /50\/1000/, display: '50/1000', variants: true },
 ];
 for (const c of STRENGTH_CASES) {
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__LINES=${JSON.stringify([[c.name, c.strength]])};` });
@@ -93,8 +97,14 @@ for (const c of STRENGTH_CASES) {
   await sleep(2500);
   const rows = await ev("(() => { const cards = [...document.querySelectorAll('.rs-card')].filter(c => c.querySelector('.rs-row') && c.innerText.includes('تأكيد')); const g = cards[1] || cards[0]; if (!g) return []; return [...g.querySelectorAll('.rs-row')].filter(r => r.querySelector('button')).map(r => r.innerText.split('\\n')[0].trim()); })()");
   const first = (rows && rows[0]) || '';
+  const seen = String(await ev('document.body.innerText'));
   console.log('strength case ' + c.name + ' ' + c.strength + ' -> ' + JSON.stringify(rows));
-  if (!c.expect.test(first)) fail.push('strength ' + c.strength + ' for ' + c.name + ' is not the first row: ' + first);
+  if (c.display) {
+    if (!seen.includes(c.display)) fail.push('strength ' + c.strength + ' for ' + c.name + ' is not shown on the read line');
+    if (seen.includes('التركيز قبل التأكيد')) fail.push('a strength was read (' + c.strength + ') but the missing-strength notice still shows');
+    if (c.expect && !c.expect.test(first)) fail.push('strength ' + c.strength + ' for ' + c.name + ' is not the first row: ' + first);
+    if (c.variants && !/تركيز مختلف/.test((rows || []).slice(1).join(' '))) fail.push('other strengths are not labelled as different for ' + c.strength + ': ' + JSON.stringify(rows));
+  } else if (!c.expect.test(first)) fail.push('strength ' + c.strength + ' for ' + c.name + ' is not the first row: ' + first);
 }
 console.log('candidate rows:', JSON.stringify(groups));
 if (fail.length) { console.log('FAIL'); fail.forEach(f => console.log(' - ' + f)); chrome.kill('SIGKILL'); server.close(); process.exit(1); }
