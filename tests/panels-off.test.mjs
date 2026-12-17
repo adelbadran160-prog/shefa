@@ -77,6 +77,18 @@ await ev("(() => { const b=[...document.querySelectorAll('button')].find(x=>x.te
 await sleep(1500);
 await checkUsePanels('en');
 if (!src.includes('var SHEFA_PEER_USE=false;')) fail.push('the borrowed-use switch is not off');
+// A catalogue class string is not a use: the uses block must not carry it.
+for (const [q, row] of [['Lantus', 'lantus'], ['Augmentin', 'augmentin'], ['Marevan', 'marevan']]) {
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` }); await sleep(2200);
+  await ev(`(() => { const i=document.querySelector('input[type=search]'); i.focus(); i.value=${JSON.stringify(q)}; i.dispatchEvent(new Event('input',{bubbles:true})); return 1; })()`);
+  await sleep(900);
+  await ev(`(() => { const els=[...document.querySelectorAll('div,li,a')].filter(e=>e.innerText && e.innerText.toLowerCase().includes(${JSON.stringify(row)}) && e.innerText.length<200); const t=els[els.length-1]; if(t) t.click(); return 1; })()`);
+  await sleep(1400);
+  const txt = String(await ev('document.body.innerText') || '');
+  const classLine = /التصنيف في القاعدة/.test(txt);
+  console.log(q + ' -> classLineInUses=' + classLine);
+  if (classLine) fail.push(q + ': the uses block still prints a catalogue class as a use');
+}
 
 // The general-use note that was written with AI help claimed a use for a
 // molecule with no source the pharmacist can check. It is off: those cards show

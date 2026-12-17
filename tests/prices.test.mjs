@@ -99,6 +99,8 @@ if (srcRows.length !== 2) fail.push('expected 2 distinct source rows after dedup
 if (srcRows.length && !/pharonline\.com/.test(srcRows[0])) fail.push('the first source row does not name pharonline.com');
 if (srcRows.length && !/١٧ ديسمبر ٢٠٢٦/.test(srcRows[0])) fail.push('the dated source row does not show a readable Arabic date');
 if (srcRows.length > 1 && !/بدون تاريخ/.test(srcRows[1])) fail.push('the undated source row does not say the date is missing');
+if (srcRows.length > 1 && !/بيانات مجتمعية/.test(srcRows[1])) fail.push('the Arabic card does not localize the community source name');
+if (srcRows.some(r => /community source/.test(r))) fail.push('the Arabic card still shows the raw English source name');
 if (srcRows.some(r => /٢٥|85|١٠٦/.test(r))) fail.push('a source row shows a price number');
 if (/لا يوجد سعر سابق مسجل|no earlier price is recorded/.test(detCard)) fail.push('the disputed card still says no earlier price is recorded, which is the wrong reason for a disputed price');
 await back();
@@ -107,6 +109,10 @@ const lipCard = lip.text.slice(0, 1600);
 console.log('lipidnorm card: ' + lipCard.replace(/\n/g, ' | ').slice(0, 800));
 if (!/السعر محل خلاف/.test(lipCard)) fail.push('the lipidnorm co price line does not say the price is in dispute');
 if (!/السعر محل خلاف بين المصادر/.test(lipCard)) fail.push('the lipidnorm co history area does not carry the disputed wording');
+const lipRows = await ev("(() => [...document.querySelectorAll('[data-price-source]')].map(x=>x.innerText.replace(/\\n/g,' ').trim()))()") || [];
+console.log('lipidnorm source rows: ' + JSON.stringify(lipRows));
+if (!lipRows.some(r => /نسخة ٣٠ أكتوبر ٢٠٢٦/.test(r))) fail.push('the Arabic card does not localize the snapshot source label');
+if (lipRows.some(r => /snapshot 30 oct/i.test(r))) fail.push('the Arabic card still shows the raw snapshot source label');
 if (/١٠٦[.٫]٥|106\.50/.test(lipCard)) fail.push('the lipidnorm co card still shows 106.50');
 if (/٢٤[.٫]٢٥|24\.25/.test(lipCard)) fail.push('the lipidnorm co card still shows 24.25');
 if (!/السعر محل خلاف بين المصادر/.test(lipCard)) fail.push('the lipidnorm co card does not say the sources disagree');
@@ -127,6 +133,7 @@ const enRows = await ev("(() => [...document.querySelectorAll('[data-price-sourc
 console.log('english source rows: ' + JSON.stringify(enRows));
 if (!enRows.length || !/17 Dec 2026/.test(enRows[0])) fail.push('the English source row does not show a readable English date');
 if (enRows.length > 1 && !/no date/.test(enRows[1])) fail.push('the English undated source row does not say the date is missing');
+if (enRows.length > 1 && !/Community source/.test(enRows[1])) fail.push('the English card does not show the community source label');
 if (/بدون تاريخ|ديسمبر/.test(String(enRows.join(' ')))) fail.push('the English card still shows Arabic in its source rows');
 if (!/Price in dispute/.test(detEn.text)) fail.push('the English card does not say the price is in dispute');
 await ev("(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='العربية'); if(b) b.click(); return 1; })()");
