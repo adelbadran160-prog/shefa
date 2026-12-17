@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const FIXTURE = path.join(ROOT, 'tests/fixtures/synthetic.png');
 const LINES = ['Panadol Advance', 'Concor', 'Augmentin'];
-const PORT = 8123, DPORT = 9263;
+const PORT = 20000 + Math.floor(Math.random() * 20000), DPORT = PORT + 1;
 const MIME = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.png':'image/png', '.gz':'application/gzip', '.wasm':'application/wasm', '.webmanifest':'application/manifest+json' };
 const server = http.createServer((req, res) => {
   const u = decodeURIComponent(req.url.split('?')[0]);
@@ -86,15 +86,15 @@ const STRENGTH_CASES = [
 for (const c of STRENGTH_CASES) {
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__LINES=${JSON.stringify([[c.name, c.strength]])};` });
   await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
-  await sleep(3000);
+  await sleep(1800);
   await ev("(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('تصوير')); if (b) b.click(); return 1; })()");
-  await sleep(600);
+  await sleep(400);
   const d2 = await send('DOM.getDocument', { depth: -1 });
   const q2 = await send('DOM.querySelector', { nodeId: d2.result.root.nodeId, selector: 'input[type=file]' });
   await send('DOM.setFileInputFiles', { nodeId: q2.result.nodeId, files: [FIXTURE] });
-  await sleep(1500);
+  await sleep(900);
   await ev("(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'تم'); if (b) b.click(); return 1; })()");
-  await sleep(2500);
+  await sleep(1800);
   const rows = await ev("(() => { const cards = [...document.querySelectorAll('.rs-card')].filter(c => c.querySelector('.rs-row') && c.innerText.includes('تأكيد')); const g = cards[1] || cards[0]; if (!g) return []; return [...g.querySelectorAll('.rs-row')].filter(r => r.querySelector('button')).map(r => r.innerText.split('\\n')[0].trim()); })()");
   const first = (rows && rows[0]) || '';
   const seen = String(await ev('document.body.innerText'));
@@ -105,6 +105,31 @@ for (const c of STRENGTH_CASES) {
     if (c.expect && !c.expect.test(first)) fail.push('strength ' + c.strength + ' for ' + c.name + ' is not the first row: ' + first);
     if (c.variants && !/تركيز مختلف/.test((rows || []).slice(1).join(' '))) fail.push('other strengths are not labelled as different for ' + c.strength + ': ' + JSON.stringify(rows));
   } else if (!c.expect.test(first)) fail.push('strength ' + c.strength + ' for ' + c.name + ' is not the first row: ' + first);
+}
+// Duplicate lines: the same drug returned twice on one read is one line, but
+// two different strengths of the same drug stay two lines.
+const DEDUPE_CASES = [
+  { lines: [['Janumet','50/1000'],['janumet','50/1000']], rows: 1 },
+  { lines: [['Augmentin 625',''],['Augmentin 625mg','']], rows: 1 },
+  { lines: [['Janumet','50/500'],['Janumet','50/1000']], rows: 2 },
+  { lines: [['كونجستال',''],['Congestal','']], rows: 1 },
+  { lines: [['تلفاست 180',''],['Telfast 180','']], rows: 1 },
+];
+for (const c of DEDUPE_CASES) {
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__LINES=${JSON.stringify(c.lines)};` });
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
+  await sleep(1800);
+  await ev("(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('تصوير')); if (b) b.click(); return 1; })()");
+  await sleep(400);
+  const d3 = await send('DOM.getDocument', { depth: -1 });
+  const q3 = await send('DOM.querySelector', { nodeId: d3.result.root.nodeId, selector: 'input[type=file]' });
+  await send('DOM.setFileInputFiles', { nodeId: q3.result.nodeId, files: [FIXTURE] });
+  await sleep(900);
+  await ev("(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'تم'); if (b) b.click(); return 1; })()");
+  await sleep(1800);
+  const n = await ev("(() => [...document.querySelectorAll('.rs-card')].filter(c => c.querySelector('.rs-row') && c.innerText.includes('تأكيد')).length)()");
+  console.log('dedupe case ' + JSON.stringify(c.lines) + ' -> ' + n + ' read lines');
+  if (n - 1 !== c.rows) fail.push('duplicate lines: ' + JSON.stringify(c.lines) + ' rendered ' + (n - 1) + ' lines, expected ' + c.rows);
 }
 console.log('candidate rows:', JSON.stringify(groups));
 if (fail.length) { console.log('FAIL'); fail.forEach(f => console.log(' - ' + f)); chrome.kill('SIGKILL'); server.close(); process.exit(1); }
