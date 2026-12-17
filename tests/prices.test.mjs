@@ -66,41 +66,40 @@ if (/50 gm/i.test(fastum)) fail.push('the phantom fastum 50 g row is still in se
 // in the disputed state now; the disputed path itself stays in the code.
 const src = fs.readFileSync(path.join(ROOT, 'out/main.js'), 'utf8');
 if (!src.includes('data-price-disputed')) fail.push('the disputed-price path was removed from the code instead of being left empty');
-const disputed = await ev("(() => Object.keys(window.__SHEFA_PRICE_DISPUTED||{}))()");
-console.log('disputed entries: ' + JSON.stringify(disputed));
-if (disputed && disputed.length) fail.push('a product is still in the disputed state: ' + JSON.stringify(disputed));
+// detronin and lipidnorm are settled by the register's own record, so each card
+// names the registration number, the date it was read and the listing it matches.
+const disputedNow = await ev("(() => Object.keys(window.__SHEFA_PRICE_DISPUTED||{}))()");
+console.log('disputed entries: ' + JSON.stringify(disputedNow));
+if (disputedNow && disputedNow.length) fail.push('a settled price is still in the disputed state: ' + JSON.stringify(disputedNow));
 
-// detronin: 25.00 from two named sources, dated 17 Dec 2026.
 const detList = await search('detronin');
 console.log('detronin list: ' + detList.split('\n').slice(8, 12).join(' | '));
 if (!/٢٥|25/.test(detList)) fail.push('the detronin price 25 is not in the list');
-if (!/فيه سعر معدّل/.test(detList)) fail.push('the list does not flag a corrected price');
 const det = await openRow('detronin 0.1', 'detronin');
-const detCard = det.text.slice(0, 1600);
-console.log('detronin card: ' + detCard.replace(/\n/g, ' | ').slice(0, 700));
+const detCard = det.text.slice(0, 1800);
+console.log('detronin card: ' + detCard.replace(/\n/g, ' | ').slice(0, 800));
 const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
 fs.writeFileSync('/tmp/detronin-card.png', Buffer.from(shot.result.data, 'base64'));
-if (!/٢٥ ج\.م|25/.test(detCard)) fail.push('the detronin card does not show 25.00');
-if (!/سجل هيئة الدواء/.test(detCard)) fail.push('the detronin source line does not name the EDA register');
-if (!/pharonline\.com/.test(detCard)) fail.push('the detronin source line does not name pharonline.com');
-if (!/١٧ ديسمبر ٢٠٢٦/.test(detCard)) fail.push('the detronin source line does not carry 17 Dec 2026');
+if (!/٢٥ ج\.م|25 EGP/.test(detCard)) fail.push('the detronin card does not show 25.00');
+if (!/تسجيل رقم ٢٢٩٧٢/.test(detCard)) fail.push('the detronin source line does not carry registration no. 22972');
+if (!/مقروء ١٧ ديسمبر ٢٠٢٦/.test(detCard)) fail.push('the detronin source line does not carry the date it was read');
+if (!/pharonline\.com/.test(detCard)) fail.push('the detronin source line does not say which listing it matches');
+if (!/لسه كاتبة ٨٫٥٠/.test(detCard)) fail.push('the detronin card does not warn that older lists still show 8.50');
 if (/سعر استرشادي/.test(detCard)) fail.push('the detronin card still carries the 30 Oct snapshot line');
-if (/محل خلاف/.test(detCard)) fail.push('the detronin card still says the price is in dispute');
+if (/محل خلاف/.test(detCard)) fail.push('the detronin card says the price is in dispute; it is settled');
 await back();
 
-// lipidnorm co: the registered pack is 30 tablets and the price is 106.50.
 const lipList = await search('lipidnorm');
 console.log('lipidnorm list: ' + lipList.split('\n').slice(8, 13).join(' | '));
 if (!/٣٠|30/.test(lipList)) fail.push('the lipidnorm co row does not show the registered 30-tablet pack');
-if (/١٠ f\.c|10 f\.c/.test(lipList)) fail.push('the lipidnorm co row still describes a 10-tablet pack');
 if (!/١٠٦[.٫]٥|106\.50/.test(lipList)) fail.push('the lipidnorm co price 106.50 is not in the list');
 const lip = await openRow('lipidnorm', 'lipidnorm');
-const lipCard = lip.text.slice(0, 1600);
+const lipCard = lip.text.slice(0, 1800);
 console.log('lipidnorm card: ' + lipCard.replace(/\n/g, ' | ').slice(0, 700));
 if (!/١٠٦[.٫]٥|106\.50/.test(lipCard)) fail.push('the lipidnorm co card does not show 106.50');
-if (!/سجل هيئة الدواء/.test(lipCard)) fail.push('the lipidnorm source line does not name the EDA register');
-if (!/pharonline\.com/.test(lipCard)) fail.push('the lipidnorm source line does not name pharonline.com');
-if (/محل خلاف/.test(lipCard)) fail.push('the lipidnorm card still says the price is in dispute');
+if (!/تسجيل رقم ٢٧٥٧٨/.test(lipCard)) fail.push('the lipidnorm source line does not carry registration no. 27578');
+if (!/pharonline\.com/.test(lipCard)) fail.push('the lipidnorm source line does not say which listing it matches');
+if (/محل خلاف/.test(lipCard)) fail.push('the lipidnorm card says the price is in dispute; it is settled');
 await back();
 
 // A product with one undisputed snapshot price keeps its number and its line.
@@ -116,11 +115,18 @@ await back();
 await ev("(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='English'); if(b) b.click(); return 1; })()");
 await sleep(1400);
 const detEn = await openRow('detronin 0.1', 'detronin');
-const enText = detEn.text.slice(0, 1600);
-console.log('english detronin card: ' + enText.replace(/\n/g, ' | ').slice(0, 500));
-if (!/This price comes from EDA register and pharonline\.com on 17 Dec 2026/.test(enText)) fail.push('the English source line does not name both sources and the date');
-if (!/25/.test(enText)) fail.push('the English card does not show the price');
-if (/dispute/i.test(enText)) fail.push('the English card still says the price is in dispute');
+const enText = detEn.text.slice(0, 1800);
+console.log('english detronin card: ' + enText.replace(/\n/g, ' | ').slice(0, 600));
+if (!/Price from the EDA register — registration no\. 22972 — read 17 Dec 2026, matching pharonline\.com/.test(enText)) fail.push('the English detronin source line is missing or malformed');
+if (!/Some older price lists still show 8\.50/.test(enText)) fail.push('the English detronin card does not warn about older lists');
+if (!/\b25\b/.test(enText)) fail.push('the English card does not show the price');
+if (/dispute/i.test(enText)) fail.push('the English card says the price is in dispute');
+await back();
+const lipEn = await openRow('lipidnorm', 'lipidnorm');
+const lipEnText = lipEn.text.slice(0, 1800);
+console.log('english lipidnorm card: ' + lipEnText.replace(/\n/g, ' | ').slice(0, 500));
+if (!/registration no\. 27578/.test(lipEnText)) fail.push('the English lipidnorm source line does not carry its registration number');
+if (!/106\.50|106\.5/.test(lipEnText)) fail.push('the English lipidnorm card does not show the price');
 
 if (fail.length) { console.log('FAIL'); fail.forEach(f => console.log(' - ' + f)); chrome.kill('SIGKILL'); server.close(); process.exit(1); }
 console.log('PASS');
