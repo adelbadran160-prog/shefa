@@ -38,7 +38,8 @@ await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, devi
 const stub = `(() => { const of = window.fetch;
   window.fetch = async function (u, o) { const url = String(u && u.url || u);
     if (url.indexOf('shefa-reader.shefa-pharmacy.workers.dev') < 0) return of.apply(this, arguments);
-    const drugs = ${JSON.stringify(LINES)}.map(n => ({ name: n, strength: '', confidence: 'high', form: '', expiry: '', starts: '', ends: '', letters: 0, illegible: false }));
+    const lines = window.__LINES || ${JSON.stringify(LINES.map(n=>[n,'']))};
+    const drugs = lines.map(l => ({ name: l[0], strength: l[1] || '', confidence: 'high', form: '', expiry: '', starts: '', ends: '', letters: 0, illegible: false }));
     return new Response(JSON.stringify({ ok: true, model: 'test', result: { drugs, labs: [] } }), { status: 200, headers: { 'content-type': 'application/json' } });
   }; })()`;
 await send('Page.addScriptToEvaluateOnNewDocument', { source: stub });
@@ -69,6 +70,32 @@ if (plainIdx !== 0) fail.push('a plain Concor product is not the first Concor ca
 if (variantIdx >= 0 && plainIdx >= 0 && variantIdx < plainIdx) fail.push('a Concor variant outranks plain Concor');
 const bodyText = String(await ev('document.body.innerText'));
 if (!bodyText.includes('التركيز قبل التأكيد')) fail.push('no strength-missing notice above the candidates');
+// Strength cases: the strength printed in the read line must be the first row.
+const STRENGTH_CASES = [
+  { name: 'Cataflam', strength: '50 mg', expect: /^كتافلام 50/ },
+  { name: 'Cataflam', strength: '25 mg', expect: /^كتافلام 25/ },
+  { name: 'Janumet', strength: '50/1000 mg', expect: /50\/1000/ },
+  { name: 'Brufen', strength: '400 mg', expect: /^بروفين 400/ },
+  { name: 'Amaryl', strength: '4 mg', expect: /^اماريل 4/ },
+  { name: 'Euthyrox', strength: '50 mcg', expect: /^يوثيروكس 50/ },
+];
+for (const c of STRENGTH_CASES) {
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__LINES=${JSON.stringify([[c.name, c.strength]])};` });
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
+  await sleep(3000);
+  await ev("(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('تصوير')); if (b) b.click(); return 1; })()");
+  await sleep(600);
+  const d2 = await send('DOM.getDocument', { depth: -1 });
+  const q2 = await send('DOM.querySelector', { nodeId: d2.result.root.nodeId, selector: 'input[type=file]' });
+  await send('DOM.setFileInputFiles', { nodeId: q2.result.nodeId, files: [FIXTURE] });
+  await sleep(1500);
+  await ev("(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'تم'); if (b) b.click(); return 1; })()");
+  await sleep(2500);
+  const rows = await ev("(() => { const cards = [...document.querySelectorAll('.rs-card')].filter(c => c.querySelector('.rs-row') && c.innerText.includes('تأكيد')); const g = cards[1] || cards[0]; if (!g) return []; return [...g.querySelectorAll('.rs-row')].filter(r => r.querySelector('button')).map(r => r.innerText.split('\\n')[0].trim()); })()");
+  const first = (rows && rows[0]) || '';
+  console.log('strength case ' + c.name + ' ' + c.strength + ' -> ' + JSON.stringify(rows));
+  if (!c.expect.test(first)) fail.push('strength ' + c.strength + ' for ' + c.name + ' is not the first row: ' + first);
+}
 console.log('candidate rows:', JSON.stringify(groups));
 if (fail.length) { console.log('FAIL'); fail.forEach(f => console.log(' - ' + f)); chrome.kill('SIGKILL'); server.close(); process.exit(1); }
 console.log('PASS');
