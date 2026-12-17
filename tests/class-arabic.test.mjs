@@ -60,7 +60,7 @@ await openRow('actifast 12.5', 'actifast');
 const arCls = await classLine();
 console.log('actifast class (ar): ' + arCls);
 if (!/مسكن/.test(arCls)) fail.push('the Arabic class line lost مسكن');
-if (!/مضاد التهاب لا ستيرويدي/.test(arCls)) fail.push('the Arabic class line lost the NSAID term');
+if (!/مضاد للالتهاب غير ستيرويدي/.test(arCls)) fail.push('the Arabic class line lost the NSAID term');
 if (!/مشتقات حمض الخليك/.test(arCls)) fail.push('the Arabic class line lost the acetic acid derivatives term');
 const arTerms = arCls.split(' · ').map(s => s.trim()).filter(Boolean);
 if (arTerms.length !== 3) fail.push('the Arabic class line shows ' + arTerms.length + ' terms instead of 3');
