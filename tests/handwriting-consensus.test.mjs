@@ -45,7 +45,13 @@ const sample = [
 ];
 const scenario=replay?'replay':process.env.READER_CASE||'recover';
 // Reproduce the disputed strings in the browser, with no worker traffic.
-const misread=scenario==='misread';
+const misread=scenario==='misread', wordwise=scenario==='wordwise';
+if(wordwise){
+ sample.splice(0,sample.length,
+  [rx('Lixan balymil first fluid'),rx('ultrash neutra spt fluid'),rx('concor zulu tablet'),rx('farlon cap')],
+  [rx('Lixan balymil second fluid'),rx('ultrash neutra fluid'),rx('concor alpha tablet'),rx('zigmox cap')],
+  [rx('Lixan balynil third fluid'),rx('ultrash neutra glucon fluid'),rx('concor bravo tablet'),rx('pruten cap')]);
+}
 if(misread){
  const cases=[rx('ultrash neutra spt flnil'),rx('sof.'),rx('conkor','5 mg'),rx('lazix','40 mg')];
  sample.splice(0,sample.length,cases,cases,cases);
@@ -83,13 +89,22 @@ try {
   for(let i=0;i<50;i++){
     await sleep(500);
     rows=await ev(`[...document.querySelectorAll('[data-reader-row]')].map(x=>({text:x.innerText,editable:!!x.querySelector('input')}))`)||[];
-    if(rows.length>=(replay||misread?4:9))break;
+    if(rows.length>=(replay||misread||wordwise?4:9))break;
   }
   const requests=await ev('window.__requests');
-  assert.equal(requests.length,misread?3:scenario==='recover'?6:5);
+  assert.equal(requests.length,misread||wordwise?3:scenario==='recover'?6:5);
   assert.ok(requests.slice(1).every((t,k)=>t-requests[k]>=390),JSON.stringify(requests));
-  assert.equal(await ev("Number(document.querySelector('[data-reader-failed]')?.getAttribute('data-reader-failed')||0)"),scenario==='recover'||misread?0:1);
-  if(misread){
+  assert.equal(await ev("Number(document.querySelector('[data-reader-failed]')?.getAttribute('data-reader-failed')||0)"),scenario==='recover'||misread||wordwise?0:1);
+  if(wordwise){
+    assert.equal(rows.length,4);
+    for(const [i,name] of ['Lixan balymil fluid','ultrash neutra fluid','concor tablet'].entries()){
+      assert.equal(await ev(`document.querySelector('[data-reader-name="${i}"]').innerText`),name);
+      assert.ok(rows[i].editable&&rows[i].text.includes('قراءة جزئية'));
+      assert.doesNotMatch(rows[i].text,/\[غير واضح\]|القراءات متفقة|القراءات متقاربة/);
+    }
+    assert.ok(rows[3].editable&&rows[3].text.includes('[غير واضح]'));
+    assert.equal(await ev(`document.querySelectorAll('[data-reader-agreement]').length`),0);
+  }else if(misread){
     const text=await ev('document.body.innerText');
     assert.equal(rows.length,4);
     assert.ok(rows[0].editable&&rows[0].text.includes('ultrash neutra spt flnil')&&rows[0].text.includes('مش لاقي في الكاتالوج'));
@@ -109,8 +124,8 @@ try {
     assert.match(await ev("document.querySelector('[data-reader-failed]').innerText"),/قراءة واحدة من 3 فشلت/);
   }else{
   assert.equal(rows.length, 9);
-  assert.equal(rows.filter(x=>x.text.includes('[غير واضح]')&&x.editable).length, 3);
-  assert.ok(rows.some(x=>x.text.includes('Augmentin [غير واضح]')&&x.editable));
+  assert.equal(rows.filter(x=>x.text.includes('[غير واضح]')&&x.editable).length, 2);
+  assert.ok(rows.some(x=>x.text.includes('Augmentin')&&x.text.includes('قراءة جزئية')&&x.editable));
   for (const name of ['sofin cli','melingate cap']) assert.ok(rows.some(x=>x.text.includes(name)&&x.text.includes('مش لاقي في الكاتالوج')&&x.editable));
   for (const name of ['Rivan balymil','Nevoi chi']) assert.ok(rows.some(x=>x.text.includes(name)&&x.text.includes('القراءات متقاربة')&&!x.text.includes('[غير واضح]')));
   assert.ok(rows[6].text.includes('غير مؤكد')&&rows[6].text.includes('150')&&rows[6].editable);
@@ -121,7 +136,7 @@ try {
   const text=await ev('document.body.innerText');
   assert.doesNotMatch(text, /sofa ananas|melatex|balkis|blemil|كونازول|Augmenten|Augmentan/i);
   }
-  if(!replay&&!misread){
+  if(!replay&&!misread&&!wordwise){
   const badges=await ev(`Array.from(document.querySelectorAll('[data-reader-agreement]'), badge=>{
     const row=badge.closest('[data-reader-row]'), name=badge.nextElementSibling;
     return {row:row?.getAttribute('data-reader-row'),name:name?.getAttribute('data-reader-name'),
@@ -141,7 +156,7 @@ try {
   assert.equal(await ev(`document.querySelector('[data-reader-row="1"] [data-reader-name]').innerText`),'Concor');
   }
   if (process.env.SCREENSHOT) {
-    await ev("document.querySelector('[data-reader-agreement]').scrollIntoView({block:'center'})");
+    await ev("(document.querySelector('[data-reader-agreement]')||document.querySelector('[data-reader-row]')).scrollIntoView({block:'center'})");
     const shot=await send('Page.captureScreenshot',{format:'png'});
     fs.writeFileSync(process.env.SCREENSHOT,Buffer.from(shot.result.data,'base64'));
   }
