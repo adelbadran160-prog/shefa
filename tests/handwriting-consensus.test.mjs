@@ -46,11 +46,20 @@ const sample = [
 const scenario=replay?'replay':process.env.READER_CASE||'recover';
 // Reproduce the disputed strings in the browser, with no worker traffic.
 const misread=scenario==='misread', wordwise=scenario==='wordwise';
+const hard=scenario==='hard'||scenario==='hardpoor';
+if(hard){
+ const core=['Concor','Brufen','Augmentin'], varied=['Farlon','Zigmox','Pruten'];
+ const page=(base,i)=>[...core.map(name=>rx(name)), ...[0,1,2,3].map(k=>rx(base[(i+k)%base.length]+[' rose',' blue',' green',' silver'][k]))];
+ const first=[0,1,2].map(i=>page(varied,i));
+ const second=scenario==='hard'?[page(varied,0),page(varied,0),page(varied,1)]:[0,1,2].map(i=>page(['Voltaren','Flagyl','Janumet'],i));
+ sample.splice(0,sample.length,...first,...second);
+}
+
 if(wordwise){
  sample.splice(0,sample.length,
-  [rx('Lixan balymil first fluid'),rx('ultrash neutra spt fluid'),rx('conc zulu tablet'),rx('farlon cap'),rx('meli-gahe first'),rx('melindale cap first')],
-  [rx('Lixan balymil second fluid'),rx('ultrash neutra fluid'),rx('conc alpha tablet'),rx('zigmox cap'),rx('meli-gahe second'),rx('melindale cap second')],
-  [rx('Lixan balynil third fluid'),rx('ultrash neutra glucon fluid'),rx('conc bravo tablet'),rx('pruten cap'),rx('meli-gahe third'),rx('melindale cap third')]);
+  [rx('Lixan balymil first fluid'),rx('ultrash neutra spt fluid'),rx('conc zulu tablet'),rx('farlon cap'),rx('meli-gahe first'),rx('melindale cap first'),rx('sofi first')],
+  [rx('Lixan balymil second fluid'),rx('ultrash neutra fluid'),rx('conc alpha tablet'),rx('zigmox cap'),rx('meli-gahe second'),rx('melindale cap second'),rx('sofi second')],
+  [rx('Lixan balynil third fluid'),rx('ultrash neutra glucon fluid'),rx('conc bravo tablet'),rx('pruten cap'),rx('meli-gahe third'),rx('melindale cap third'),rx('sofi third')]);
 }
 if(misread){
  const cases=[rx('ultrash neutra spt flnil'),rx('sof.'),rx('conkor','5 mg'),rx('lazix','40 mg')];
@@ -89,21 +98,27 @@ try {
   for(let i=0;i<50;i++){
     await sleep(500);
     rows=await ev(`[...document.querySelectorAll('[data-reader-row]')].map(x=>({text:x.innerText,editable:!!x.querySelector('input')}))`)||[];
-    if(rows.length>=(wordwise?6:replay||misread?4:9))break;
+    if(rows.length>=(wordwise||hard?7:replay||misread?4:9))break;
   }
   const requests=await ev('window.__requests');
-  assert.equal(requests.length,misread||wordwise?3:scenario==='recover'?6:5);
+  assert.equal(requests.length,hard?6:misread||wordwise?3:scenario==='recover'?6:5);
   assert.ok(requests.slice(1).every((t,k)=>t-requests[k]>=390),JSON.stringify(requests));
-  assert.equal(await ev("Number(document.querySelector('[data-reader-failed]')?.getAttribute('data-reader-failed')||0)"),scenario==='recover'||misread||wordwise?0:1);
-  if(wordwise){
-    assert.equal(rows.length,6);
+  assert.equal(await ev("Number(document.querySelector('[data-reader-failed]')?.getAttribute('data-reader-failed')||0)"),scenario==='recover'||misread||wordwise||hard?0:1);
+  if(hard){
+    assert.equal(rows.length,7);
+    assert.equal(rows.filter(x=>x.text.includes('[غير واضح]')).length,scenario==='hard'?0:4);
+    assert.equal(await ev(`!!document.querySelector('[data-photo-unclear]')`),scenario==='hardpoor');
+    assert.ok(rows.some(x=>x.text.includes('Concor')));
+    if(scenario==='hard')assert.ok(rows.some(x=>x.text.includes('Farlon rose')));
+  }else if(wordwise){
+    assert.equal(rows.length,7);
     for(const [i,name] of ['Lixan balymil fluid','ultrash neutra fluid','conc tablet'].entries()){
       assert.equal(await ev(`document.querySelector('[data-reader-name="${i}"]').innerText`),name);
       assert.ok(rows[i].editable&&rows[i].text.includes(i===2?'قراءة جزئية':'مش لاقي في الكاتالوج'));
       assert.doesNotMatch(rows[i].text,/\[غير واضح\]|القراءات متفقة|القراءات متقاربة/);
     }
     assert.ok(rows[3].editable&&rows[3].text.includes('[غير واضح]'));
-    for(const [idx,name] of [[4,'meli-gahe'],[5,'melindale cap']]){
+    for(const [idx,name] of [[4,'meli-gahe'],[5,'melindale cap'],[6,'sofi']]){
       assert.ok(rows[idx].editable&&rows[idx].text.includes(name)&&rows[idx].text.includes('مش لاقي في الكاتالوج'));
       assert.doesNotMatch(rows[idx].text,/قراءة جزئية/);
     }
@@ -129,7 +144,7 @@ try {
   }else{
   assert.equal(rows.length, 9);
   assert.equal(rows.filter(x=>x.text.includes('[غير واضح]')&&x.editable).length, 2);
-  assert.ok(rows.some(x=>x.text.includes('Augmentin')&&x.text.includes('قراءة جزئية')&&x.editable));
+  assert.ok(rows.some(x=>x.text.includes('Augmentin')&&x.text.includes('مش لاقي في الكاتالوج')&&!x.text.includes('قراءة جزئية')&&x.editable));
   for (const name of ['sofin cli','melingate cap']) assert.ok(rows.some(x=>x.text.includes(name)&&x.text.includes('مش لاقي في الكاتالوج')&&x.editable));
   for (const name of ['Rivan balymil','Nevoi chi']) assert.ok(rows.some(x=>x.text.includes(name)&&x.text.includes('القراءات متقاربة')&&!x.text.includes('[غير واضح]')));
   assert.ok(rows[6].text.includes('غير مؤكد')&&rows[6].text.includes('150')&&rows[6].editable);
@@ -140,7 +155,7 @@ try {
   const text=await ev('document.body.innerText');
   assert.doesNotMatch(text, /sofa ananas|melatex|balkis|blemil|كونازول|Augmenten|Augmentan/i);
   }
-  if(!replay&&!misread&&!wordwise){
+  if(!replay&&!misread&&!wordwise&&!hard){
   const badges=await ev(`Array.from(document.querySelectorAll('[data-reader-agreement]'), badge=>{
     const row=badge.closest('[data-reader-row]'), name=badge.nextElementSibling;
     return {row:row?.getAttribute('data-reader-row'),name:name?.getAttribute('data-reader-name'),
@@ -160,7 +175,7 @@ try {
   assert.equal(await ev(`document.querySelector('[data-reader-row="1"] [data-reader-name]').innerText`),'Concor');
   }
   if (process.env.SCREENSHOT) {
-    await ev("(document.querySelector('[data-reader-agreement]')||document.querySelector('[data-reader-row=\"4\"]')).scrollIntoView({block:'center'})");
+    await ev("(document.querySelector('[data-photo-unclear]')||document.querySelector('[data-reader-agreement]')||document.querySelector('[data-reader-row=\"4\"]')).scrollIntoView({block:'center'})");
     const shot=await send('Page.captureScreenshot',{format:'png'});
     fs.writeFileSync(process.env.SCREENSHOT,Buffer.from(shot.result.data,'base64'));
   }
