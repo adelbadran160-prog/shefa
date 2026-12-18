@@ -259,7 +259,7 @@ async function __lrRead(f,g){var ls=[];for(var k=0;k<3;k++){var t=await (__lrCha
  return out
 }
 async function Dc(a,i="rx"){
- let e=await createImageBitmap(a),l=Math.min(1,1600/Math.max(e.width,e.height)),n=document.createElement("canvas");
+ let e=await createImageBitmap(a),mx=Math.max(e.width,e.height),target=Math.min(2400,Math.max(1500,mx)),l=target/mx,n=document.createElement("canvas");
  n.width=Math.round(e.width*l);n.height=Math.round(e.height*l);n.getContext("2d").drawImage(e,0,0,n.width,n.height);
  const t=n.toDataURL("image/jpeg",.85).split(",")[1];
  const T0=Date.now(),BUDGET=70000,TRIES=1;let last;
@@ -408,7 +408,7 @@ if(M&&Array.isArray(M.drugs)&&M.drugs.length>1){
   _d.__set=_set;_keep.push(_d)}
  for(var _m=0;_m<_keep.length;_m++)try{delete _keep[_m].__set}catch(e){}
  M.drugs=_keep}
-let H=[...M.drugs.filter(ta=>ta.name).map(ta=>ta.name),...M.labs].join(`
+let H=[...M.drugs.filter(ta=>ta.name&&!/\[?\s*(غير واضح|غير مقروء|unclear|illegible)\s*\]?/i.test(ta.name)).map(ta=>ta.name),...M.labs].join(`
 `);ga(M),La(H);{let ta=[];M.drugs.forEach((G,ve)=>{
 if(G.name&&!G.strength){
  var _b=String(G.name).match(/(\d+(?:[.,]\d+)?)\s*$/);
