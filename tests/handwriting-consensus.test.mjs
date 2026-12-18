@@ -5,7 +5,8 @@ import http from 'node:http'; import fs from 'node:fs'; import path from 'node:p
 const ROOT=path.resolve(import.meta.dirname,'..'), IMG=path.join(ROOT,'tests/fixtures/rx-phone.png');
 // Optional private replay: pass the three JSON responses from one session.
 // Inputs are read from disk and never included in this test or sent anywhere.
-if (process.argv.length > 2) {
+const replay=process.env.REPLAY_CLOUD==='1';
+if (process.argv.length > 2&&!replay) {
   const src=fs.readFileSync(path.join(ROOT,'out/main.js'),'utf8');
   const between=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
   const vote=vm.runInNewContext([
@@ -42,9 +43,10 @@ const sample = [
   [rx('150 mg'),rx('sofin cli'),rx('melingate cap'),rx('Concor','5 mg'),rx('Augmentin second'),rx('Telfast','180 mg'),rx('[غير واضح] cap'),rx('Rivan balymil'),rx('Nevoi chi')],
   [rx('150 mg'),rx('sofin cli'),rx('melingate cap'),rx('Concor','5 mg'),rx('Augmentin third'),rx('Telfast','60 mg'),rx('[غير واضح] cap'),rx('Rivan balynil'),rx('Nevoi chi')]
 ];
-const scenario=process.env.READER_CASE||'recover';
+const scenario=replay?'replay':process.env.READER_CASE||'recover';
+const payloads=replay?process.argv.slice(2).map(f=>JSON.parse(fs.readFileSync(f,'utf8'))).filter(r=>r.ok).map(r=>r.result.drugs):sample;
 await send('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
-  const real=window.fetch.bind(window), replies=${JSON.stringify(sample)}, mode=${JSON.stringify(scenario)};
+  const real=window.fetch.bind(window), replies=${JSON.stringify(payloads)}, mode=${JSON.stringify(scenario)};
   window.__requests=[];
   window.fetch=(u,o)=>{
     if(!String(u?.url||u).startsWith('https://shefa-reader.shefa-pharmacy.workers.dev'))return real(u,o);
@@ -53,7 +55,7 @@ await send('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
     if(mode==='recover'&&n===0)return Promise.resolve(respond({ok:false,error:'upstream',status:503},502));
     if(mode==='recover'&&n===1)return Promise.resolve(respond({ok:false,error:'rate'},429,{'Retry-After':'0'}));
     if(mode==='recover'&&n===2)return Promise.reject(new DOMException('test timeout','AbortError'));
-    if(mode==='partial'&&n>=2)return Promise.resolve(respond({ok:false,error:'upstream',status:503},503));
+    if(['partial','replay'].includes(mode)&&n>=2)return Promise.resolve(respond({ok:false,error:'upstream',status:503},503));
     const drugs=replies[mode==='recover'?n-3:n];
     return Promise.resolve(respond({ok:!!drugs,result:{drugs}},drugs?200:500));
   };
@@ -75,13 +77,18 @@ try {
   for(let i=0;i<50;i++){
     await sleep(500);
     rows=await ev(`[...document.querySelectorAll('[data-reader-row]')].map(x=>({text:x.innerText,editable:!!x.querySelector('input')}))`)||[];
-    if(rows.length>=9)break;
+    if(rows.length>=(replay?4:9))break;
   }
   const requests=await ev('window.__requests');
-  assert.equal(requests.length,scenario==='partial'?5:6);
+  assert.equal(requests.length,scenario==='recover'?6:5);
   assert.ok(requests.slice(1).every((t,k)=>t-requests[k]>=390),JSON.stringify(requests));
-  assert.equal(await ev("Number(document.querySelector('[data-reader-failed]')?.getAttribute('data-reader-failed')||0)"),scenario==='partial'?1:0);
-  if(scenario==='partial'){
+  assert.equal(await ev("Number(document.querySelector('[data-reader-failed]')?.getAttribute('data-reader-failed')||0)"),scenario==='recover'?0:1);
+  if(replay){
+    const text=await ev('document.body.innerText');
+    const target=rows.find(row=>/ultrash/i.test(row.text));
+    assert.ok(target&&target.editable&&target.text.includes('مش لاقي في الكاتالوج'));
+    assert.doesNotMatch(text,/ultra fair facial wash|الترا فير غسول للوجه/i);
+  }else if(scenario==='partial'){
     assert.ok(rows.some(x=>x.text.includes('Concor')&&x.text.includes('القراءات متفقة')&&!x.editable));
     assert.match(await ev("document.querySelector('[data-reader-failed]').innerText"),/قراءة واحدة من 3 فشلت/);
   }else{
@@ -98,6 +105,7 @@ try {
   const text=await ev('document.body.innerText');
   assert.doesNotMatch(text, /sofa ananas|melatex|balkis|blemil|كونازول|Augmenten|Augmentan/i);
   }
+  if(!replay){
   const badges=await ev(`Array.from(document.querySelectorAll('[data-reader-agreement]'), badge=>{
     const row=badge.closest('[data-reader-row]'), name=badge.nextElementSibling;
     return {row:row?.getAttribute('data-reader-row'),name:name?.getAttribute('data-reader-name'),
@@ -115,6 +123,7 @@ try {
   await sleep(200);
   assert.equal(await ev(`!!document.querySelector('[data-reader-row="1"] [data-reader-agreement]')`),false);
   assert.equal(await ev(`document.querySelector('[data-reader-row="1"] [data-reader-name]').innerText`),'Concor');
+  }
   if (process.env.SCREENSHOT) {
     await ev("document.querySelector('[data-reader-agreement]').scrollIntoView({block:'center'})");
     const shot=await send('Page.captureScreenshot',{format:'png'});
