@@ -1,0 +1,90 @@
+// Synthetic reader responses only. The remote worker is never called.
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { spawn } from 'node:child_process';
+const ROOT=path.resolve(import.meta.dirname,'..'), IMG=path.join(ROOT,'tests/fixtures/rx-phone.png');
+// Optional private replay: pass the three JSON responses from one session.
+// Inputs are read from disk and never included in this test or sent anywhere.
+if (process.argv.length > 2) {
+  const src=fs.readFileSync(path.join(ROOT,'out/main.js'),'utf8');
+  const between=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
+  const vote=vm.runInNewContext([
+    between('function Vq(', 'function __rxWordScore('),
+    between('function __rxHasWord(', 'function __rxStrong('),
+    between('function __rxVote(', 'async function Vb('),
+    '(reads)=>__rxVote(reads.filter(r=>r.ok).map(r=>Vq(r.result,"rx")),reads.length)'
+  ].join('\n'));
+  const replies=process.argv.slice(2).map(f=>JSON.parse(fs.readFileSync(f,'utf8')));
+  assert.equal(replies.length,3);
+  const out=vote(replies);
+  console.log(JSON.stringify(out.drugs.map(r=>({text:r.illegible?r.raw:r.name,unclear:r.illegible,votes:r.votes})),null,2));
+  process.exit(0);
+}
+const PORT=21000+Math.floor(Math.random()*9000), DPORT=PORT+1;
+const MIME={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.wasm':'application/wasm','.gz':'application/gzip','.webmanifest':'application/manifest+json'};
+const server=http.createServer((q,r)=>{const u=decodeURIComponent(q.url.split('?')[0]);const f=path.join(ROOT,u==='/'?'/index.html':u);fs.readFile(f,(e,b)=>{if(e){r.writeHead(404);r.end('nf');return;}r.writeHead(200,{'content-type':MIME[path.extname(f)]||'application/octet-stream'});r.end(b)})});
+await new Promise(r=>server.listen(PORT,'127.0.0.1',r));
+const chromeBin=['/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser'].find(p=>fs.existsSync(p));
+const chrome=spawn(chromeBin,['--headless=new',`--remote-debugging-port=${DPORT}`,`--user-data-dir=/tmp/shefa-cl-${Date.now()}`,'--no-first-run','--disable-gpu','--window-size=390,900','about:blank'],{stdio:'ignore'});
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let wsUrl=null; for(let i=0;i<80&&!wsUrl;i++){try{const l=await(await fetch(`http://127.0.0.1:${DPORT}/json/list`)).json();wsUrl=l.find(t=>t.type==='page')?.webSocketDebuggerUrl}catch{} if(!wsUrl)await sleep(250)}
+const ws=new WebSocket(wsUrl); await new Promise(r=>ws.addEventListener('open',r));
+let id=0;const pend=new Map();
+ws.addEventListener('message',e=>{const m=JSON.parse(e.data); if(m.id&&pend.has(m.id)){pend.get(m.id)(m);pend.delete(m.id)}});
+const send=(m,p={})=>new Promise(r=>{const i=++id;pend.set(i,r);ws.send(JSON.stringify({id:i,method:m,params:p}))});
+const ev=async x=>{const r=await send('Runtime.evaluate',{expression:x,returnByValue:true,awaitPromise:true});return r.result?.result?.value};
+await send('Page.enable'); await send('Runtime.enable'); await send('DOM.enable');
+await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+const rx = (name, strength='', extra={}) => ({name,strength,...extra});
+const sample = [
+  [rx('150 mg'),rx('sofin cli'),rx('melingate cap'),rx('Concor','5 mg'),rx('Augmentin first','625 mg'),rx('Telfast','120 mg'),rx('Flagyl [غير واضح]','500 mg',{starts:'Flag',ends:'yl'})],
+  [rx('150 mg'),rx('sofin cli'),rx('melingate cap'),rx('Concor','5 mg'),rx('Augmentin second','625 mg'),rx('Telfast','180 mg'),rx('Flagyl [غير واضح]','500 mg',{starts:'Flag',ends:'yl'})],
+  [rx('150 mg'),rx('sofin cli'),rx('melingate cap'),rx('Concor','5 mg'),rx('Augmentin third','625 mg'),rx('Telfast','60 mg'),rx('Flagyl [غير واضح]','500 mg',{starts:'Flag',ends:'yl'})]
+];
+await send('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
+  const real = window.fetch.bind(window), replies = ${JSON.stringify(sample)};
+  window.__requests = 0;
+  window.fetch = (u, o) => {
+    if (String(u?.url || u).startsWith('https://shefa-reader.shefa-pharmacy.workers.dev')) {
+      const drugs = replies[window.__requests++];
+      return Promise.resolve(new Response(JSON.stringify({ok: !!drugs, result: {drugs}}), {status: drugs ? 200 : 500, headers:{'content-type':'application/json'}}));
+    }
+    return real(u, o);
+  };
+})()`});
+try {
+  await send('Page.navigate',{url:`http://127.0.0.1:${PORT}/`});
+  await sleep(2600);
+  await ev("[...document.querySelectorAll('button')].find(x=>x.textContent.includes('تصوير')).click()");
+  await sleep(700);
+  const d=await send('DOM.getDocument',{depth:-1});
+  const q=await send('DOM.querySelector',{nodeId:d.result.root.nodeId,selector:'input[type=file]'});
+  await send('DOM.setFileInputFiles',{nodeId:q.result.nodeId,files:[IMG]});
+  await sleep(1400);
+  await ev("[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='تم').click()");
+  await sleep(1500);
+  assert.equal(await ev('window.__requests'), 0, 'no upload attempt at crop confirmation');
+  await ev("document.querySelector('[data-cloudread]').click()");
+  let rows=[];
+  for(let i=0;i<50;i++){
+    await sleep(500);
+    rows=await ev(`[...document.querySelectorAll('[data-reader-row]')].map(x=>({text:x.innerText,editable:!!x.querySelector('input')}))`)||[];
+    if(rows.length>=7)break;
+  }
+  assert.equal(await ev('window.__requests'), 3);
+  assert.equal(rows.length, 7);
+  assert.equal(rows.filter(x=>x.text.includes('[غير واضح]')&&x.editable).length, 4);
+  assert.ok(rows.some(x=>x.text.includes('Augmentin [غير واضح]')&&x.editable));
+  assert.equal(rows.filter(x=>x.text.includes('مش لاقي في الكاتالوج')&&x.editable).length, 2);
+  assert.ok(rows.some(x=>x.text.includes('Concor')&&x.text.includes('القراءات متفقة')&&!x.editable));
+  const text=await ev('document.body.innerText');
+  assert.doesNotMatch(text, /sofa ananas|melatex|balkis|blemil|كونازول|Augmenten|Augmentan/i);
+  if (process.env.SCREENSHOT) {
+    await ev("document.querySelector('[data-reader-row]').scrollIntoView({block:'start'})");
+    const shot=await send('Page.captureScreenshot',{format:'png'});
+    fs.writeFileSync(process.env.SCREENSHOT,Buffer.from(shot.result.data,'base64'));
+  }
+  console.log('PASS: 4 unclear, 2 editable catalogue misses, 1 exact agreement; no worker call before the explicit button.');
+} finally {
+  ws.close(); chrome.kill('SIGKILL'); server.close();
+}
