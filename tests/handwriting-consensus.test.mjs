@@ -11,13 +11,14 @@ if (process.argv.length > 2) {
   const vote=vm.runInNewContext([
     between('function Vq(', 'function __rxWordScore('),
     between('function __rxHasWord(', 'function __rxStrong('),
+    between('function __rxEd(', 'var __rxP='),
     between('function __rxVote(', 'async function Vb('),
     '(reads)=>__rxVote(reads.filter(r=>r.ok).map(r=>Vq(r.result,"rx")),reads.length)'
   ].join('\n'));
   const replies=process.argv.slice(2).map(f=>JSON.parse(fs.readFileSync(f,'utf8')));
   assert.equal(replies.length,3);
   const out=vote(replies);
-  console.log(JSON.stringify(out.drugs.map(r=>({text:r.illegible?r.raw:r.name,unclear:r.illegible,votes:r.votes})),null,2));
+  console.log(JSON.stringify(out.drugs.map(r=>({text:r.illegible?r.raw:r.name,unclear:r.illegible,votes:r.votes,approximate:r.approximate??false,strength:r.strength,evidence:r.strengthEvidence})),null,2));
   process.exit(0);
 }
 const PORT=21000+Math.floor(Math.random()*9000), DPORT=PORT+1;
@@ -37,9 +38,9 @@ await send('Page.enable'); await send('Runtime.enable'); await send('DOM.enable'
 await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
 const rx = (name, strength='', extra={}) => ({name,strength,...extra});
 const sample = [
-  [rx('150 mg'),rx('sofin cli'),rx('melingate cap'),rx('Concor','5 mg'),rx('Augmentin first','625 mg'),rx('Telfast','120 mg'),rx('Flagyl [غير واضح]','500 mg',{starts:'Flag',ends:'yl'})],
-  [rx('150 mg'),rx('sofin cli'),rx('melingate cap'),rx('Concor','5 mg'),rx('Augmentin second','625 mg'),rx('Telfast','180 mg'),rx('Flagyl [غير واضح]','500 mg',{starts:'Flag',ends:'yl'})],
-  [rx('150 mg'),rx('sofin cli'),rx('melingate cap'),rx('Concor','5 mg'),rx('Augmentin third','625 mg'),rx('Telfast','60 mg'),rx('Flagyl [غير واضح]','500 mg',{starts:'Flag',ends:'yl'})]
+  [rx('150 mg'),rx('sofin cli'),rx('melingate cap'),rx('Concor','5 mg'),rx('Augmentin first'),rx('Telfast','120 mg'),rx('Flagyl [غير واضح]','150',{starts:'Flag',ends:'yl'}),rx('Rivan balymil'),rx('Nevoin chi')],
+  [rx('150 mg'),rx('sofin cli'),rx('melingate cap'),rx('Concor','5 mg'),rx('Augmentin second'),rx('Telfast','180 mg'),rx('[غير واضح] cap'),rx('Rivan balymil'),rx('Nevoi chi')],
+  [rx('150 mg'),rx('sofin cli'),rx('melingate cap'),rx('Concor','5 mg'),rx('Augmentin third'),rx('Telfast','60 mg'),rx('[غير واضح] cap'),rx('Rivan balynil'),rx('Nevoi chi')]
 ];
 await send('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
   const real = window.fetch.bind(window), replies = ${JSON.stringify(sample)};
@@ -69,22 +70,27 @@ try {
   for(let i=0;i<50;i++){
     await sleep(500);
     rows=await ev(`[...document.querySelectorAll('[data-reader-row]')].map(x=>({text:x.innerText,editable:!!x.querySelector('input')}))`)||[];
-    if(rows.length>=7)break;
+    if(rows.length>=9)break;
   }
   assert.equal(await ev('window.__requests'), 3);
-  assert.equal(rows.length, 7);
-  assert.equal(rows.filter(x=>x.text.includes('[غير واضح]')&&x.editable).length, 4);
+  assert.equal(rows.length, 9);
+  assert.equal(rows.filter(x=>x.text.includes('[غير واضح]')&&x.editable).length, 3);
   assert.ok(rows.some(x=>x.text.includes('Augmentin [غير واضح]')&&x.editable));
-  assert.equal(rows.filter(x=>x.text.includes('مش لاقي في الكاتالوج')&&x.editable).length, 2);
+  for (const name of ['sofin cli','melingate cap']) assert.ok(rows.some(x=>x.text.includes(name)&&x.text.includes('مش لاقي في الكاتالوج')&&x.editable));
+  for (const name of ['Rivan balymil','Nevoi chi']) assert.ok(rows.some(x=>x.text.includes(name)&&x.text.includes('القراءات متقاربة')&&!x.text.includes('[غير واضح]')));
+  assert.ok(rows[6].text.includes('غير مؤكد')&&rows[6].text.includes('150')&&rows[6].editable);
+  for (const row of rows.filter(r=>r.text.includes('[غير واضح]'))) assert.doesNotMatch(row.text,/القراءات متفقة|القراءات متقاربة/);
+  assert.doesNotMatch(rows[5].text,/القراءات متفقة|القراءات متقاربة/);
+  assert.ok(rows[5].text.includes('القراءات اختلفت في التركيز')&&rows[5].text.includes('غير مؤكد')&&/120/.test(rows[5].text)&&/180/.test(rows[5].text));
   assert.ok(rows.some(x=>x.text.includes('Concor')&&x.text.includes('القراءات متفقة')&&!x.editable));
   const text=await ev('document.body.innerText');
   assert.doesNotMatch(text, /sofa ananas|melatex|balkis|blemil|كونازول|Augmenten|Augmentan/i);
   if (process.env.SCREENSHOT) {
-    await ev("document.querySelector('[data-reader-row]').scrollIntoView({block:'start'})");
+    await ev("document.querySelector('[data-reader-row=\"6\"]').scrollIntoView({block:'center'})");
     const shot=await send('Page.captureScreenshot',{format:'png'});
     fs.writeFileSync(process.env.SCREENSHOT,Buffer.from(shot.result.data,'base64'));
   }
-  console.log('PASS: 4 unclear, 2 editable catalogue misses, 1 exact agreement; no worker call before the explicit button.');
+  console.log('PASS: similar majorities agree, unclear rows show no agreement, numbers and conflicting strengths retained; no worker call before the explicit button.');
 } finally {
   ws.close(); chrome.kill('SIGKILL'); server.close();
 }
