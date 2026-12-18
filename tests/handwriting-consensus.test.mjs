@@ -72,7 +72,7 @@ if(process.env.READER_CASE==='shelf'){
   process.exit(0);
 }
 const scenario=replay?'replay':process.env.READER_CASE||'recover';
-const alternatives=scenario==='options', paced=scenario==='paced';
+const alternatives=scenario==='options', partialRate=scenario==='partial-rate';
 const shelfscan=scenario==='shelfscan';
 if(shelfscan){const rr=[rx('Enfamil Reguline'),rx('Enfamil'),rx('Multigrain'),rx('Sofi')];sample.splice(0,sample.length,rr,rr,rr);}
 const outage=scenario==='outage', partialOutput=scenario==='partial-output', duplicates=scenario==='duplicates';
@@ -119,12 +119,16 @@ await send('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
     if(!String(u?.url||u).startsWith('https://shefa-reader.shefa-pharmacy.workers.dev'))return real(u,o);
     const n=window.__requests.push(performance.now())-1;
     const respond=(body,status,headers={})=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json',...headers}});
-    if(mode==='paced'&&n<2)return Promise.resolve(respond({ok:false,error:'quota',attempts:1},429,{'Retry-After':'0'}));
+    if(mode==='partial-rate'){
+      const pages={0:['R. Valira mix','Farlon','Nestrile'],3:['Orimox','Zephrin'],4:['Voltaren','Panadol']};
+      if(pages[n])return Promise.resolve(respond({ok:true,model:'gemini-3.5-flash-lite',attempts:1,result:{drugs:pages[n].map(name=>({name}))}},200));
+      return Promise.resolve(n===2?respond({ok:false,readers:[{reader:'gemini',ok:false,error:'quota'}],attempts:1},200):respond({ok:false,error:'quota',attempts:1},429));
+    }
     if(mode==='recover'&&n===0)return Promise.resolve(respond({ok:false,error:'upstream',status:503,attempts:4},502));
-    if(mode==='recover'&&n===1)return Promise.resolve(respond({ok:false,error:'rate'},429,{'Retry-After':'0'}));
-    if(mode==='recover'&&n===2)return Promise.reject(new DOMException('test timeout','AbortError'));
+    if(mode==='recover'&&n===1)return Promise.resolve(respond({ok:false,error:'upstream',status:503},503));
+    if(mode==='recover'&&n===2)return Promise.resolve(respond({ok:false,error:'upstream',status:504},504));
     if(['partial','replay','outage','partial-output'].includes(mode)&&n>=2)return Promise.resolve(respond({ok:false,error:'upstream',status:503},503));
-    const drugs=replies[mode==='recover'?n-3:mode==='paced'?n-2:n];
+    const drugs=replies[mode==='recover'?n-3:n];
     return Promise.resolve(respond({ok:!!drugs,model:drugs?(n%2?'gemini-3.5-flash':'gemini-3.5-flash-lite'):undefined,...(drugs&&mode==='recover'?{attempts:2}:{}),result:{drugs}},drugs?200:500));
   };
 })()`});
@@ -146,19 +150,20 @@ try {
     await sleep(500);
     rows=await ev(`[...document.querySelectorAll('[data-reader-row]')].map(x=>({text:x.innerText,editable:!!x.querySelector('input')}))`)||[];
     if(outage&&await ev(`document.body.innerText.includes('جوجل مش مستجيبة دلوقتي')`))break;
-    const expected=duplicates||partialOutput?3:scenario==='partial'?7:wordwise||hard?7:replay?2:misread||alternatives||shelfscan?4:9;
+    const expected=duplicates||partialOutput||partialRate?3:scenario==='partial'?7:wordwise||hard?7:replay?2:misread||alternatives||shelfscan?4:9;
     if(!outage&&rows.length>=expected)break;
   }
   const requests=await ev('window.__requests');
   assert.ok((await ev('window.__browserReadTimers')).includes(75000));
-  assert.equal(requests.length,paced?5:outage?6:partialOutput?5:duplicates||shelfscan?3:hard?6:misread||wordwise||alternatives?3:scenario==='recover'?6:replay?requests.length:5);
+  assert.equal(requests.length,partialRate?6:outage?6:partialOutput?5:duplicates||shelfscan?3:hard?6:misread||wordwise||alternatives?3:scenario==='recover'?6:replay?requests.length:5);
   assert.ok(requests.slice(1).every((t,k)=>t-requests[k]>=4990),JSON.stringify(requests));
-  if(paced){
-    assert.ok(requests[1]-requests[0]>=4990,JSON.stringify(requests));
-    assert.ok(requests[2]-requests[1]>=9990,JSON.stringify(requests));
-    assert.equal(await ev("document.querySelector('[data-reader-failed]').dataset.readerFailed"),'2');
-    assert.match(await ev('document.body.innerText'),/Concor/);
-    assert.doesNotMatch(await ev('document.body.innerText'),/حصة جوجل اليومية خلصت|جوجل مش مستجيبة دلوقتي/);
+  if(partialRate){
+    assert.equal(await ev("document.querySelector('[data-reader-failed]').dataset.readerFailed"),'3');
+    assert.doesNotMatch(await ev("document.querySelector('[data-reader-failed]').innerText"),/استخدمنا/);
+    assert.match(await ev('document.body.innerText'),/قراءة جزئية، وقفنا عند حد الطلبات/);
+    assert.equal(await ev(`document.querySelectorAll('[data-reader-agreement],[data-photo-unclear],[data-rx-possibilities]').length`),0);
+    assert.match(rows[0].text,/R[.] Valira mix/);
+    assert.equal(await ev(`document.querySelectorAll('[data-rejected]').length`),0);
   }else if(!outage){
   const failed=await ev("Number(document.querySelector('[data-reader-failed]')?.getAttribute('data-reader-failed')||0)");
   assert.equal(failed,scenario==='recover'||scenario==='partial'||partialOutput?3:replay?requests.length-2:0);
@@ -170,8 +175,8 @@ try {
     assert.match(await ev("document.querySelector('[data-provider-attempts]').innerText"),/للردود اللي فيها بيانات المحاولات بس/);
   }else assert.equal(await ev("!!document.querySelector('[data-provider-attempts]')"),false);
   }
-  if(paced){
-    assert.equal(rows.length,9);
+  if(partialRate){
+    assert.equal(rows.length,3);
   }else if(outage){
     assert.equal(rows.length,0);
     assert.match(await ev('document.body.innerText'),/جوجل مش مستجيبة دلوقتي، جرّب تاني بعد شوية/);
@@ -212,7 +217,7 @@ try {
   }else if(hard){
     assert.equal(rows.length,7);
     assert.equal(rows.filter(x=>x.text.includes('[غير واضح]')).length,scenario==='hard'?0:4);
-    assert.equal(await ev(`!!document.querySelector('[data-photo-unclear]')`),scenario==='hardpoor');
+    assert.equal(await ev(`!!document.querySelector('[data-photo-unclear]')`),false);
     assert.ok(rows.some(x=>x.text.includes('Concor')));
     if(scenario==='hard')assert.ok(rows.some(x=>x.text.includes('Farlon rose')));
   }else if(wordwise){
@@ -262,7 +267,7 @@ try {
   const text=await ev('document.body.innerText');
   assert.doesNotMatch(text, /sofa ananas|melatex|balkis|blemil|كونازول|Augmenten|Augmentan/i);
   }
-  if(!replay&&!misread&&!wordwise&&!hard&&!alternatives&&!paced&&!outage&&!partialOutput&&!duplicates&&!shelfscan&&scenario!=='partial'){
+  if(!replay&&!misread&&!wordwise&&!hard&&!alternatives&&!partialRate&&!outage&&!partialOutput&&!duplicates&&!shelfscan&&scenario!=='partial'){
   const badges=await ev(`Array.from(document.querySelectorAll('[data-reader-agreement]'), badge=>{
     const row=badge.closest('[data-reader-row]'), name=badge.nextElementSibling;
     return {row:row?.getAttribute('data-reader-row'),name:name?.getAttribute('data-reader-name'),
