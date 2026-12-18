@@ -98,8 +98,25 @@ try {
   const text=await ev('document.body.innerText');
   assert.doesNotMatch(text, /sofa ananas|melatex|balkis|blemil|كونازول|Augmenten|Augmentan/i);
   }
+  const badges=await ev(`Array.from(document.querySelectorAll('[data-reader-agreement]'), badge=>{
+    const row=badge.closest('[data-reader-row]'), name=badge.nextElementSibling;
+    return {row:row?.getAttribute('data-reader-row'),name:name?.getAttribute('data-reader-name'),
+      heading:badge.parentElement.hasAttribute('data-reader-heading'),
+      before:!!name&&badge.getBoundingClientRect().bottom<=name.getBoundingClientRect().top,
+      kind:badge.getAttribute('data-reader-agreement')};
+  })`);
+  assert.deepEqual(badges.map(x=>Number(x.row)),[1,2,3,7,8]);
+  assert.ok(badges.every(x=>x.row===x.name&&x.heading&&x.before));
+  if(scenario==='recover')assert.deepEqual(badges.map(x=>x.kind),['exact','exact','exact','near','near']);
+  const edited=await ev(`(()=>{
+    const field=document.querySelector('[data-unread="1"]');field.value='Concor';field.dispatchEvent(new FocusEvent('focusout',{bubbles:true}));return true;
+  })()`);
+  assert.ok(edited);
+  await sleep(200);
+  assert.equal(await ev(`!!document.querySelector('[data-reader-row="1"] [data-reader-agreement]')`),false);
+  assert.equal(await ev(`document.querySelector('[data-reader-row="1"] [data-reader-name]').innerText`),'Concor');
   if (process.env.SCREENSHOT) {
-    await ev("(document.querySelector('[data-reader-failed]')||document.querySelector('[data-reader-row]')).scrollIntoView({block:'center'})");
+    await ev("document.querySelector('[data-reader-agreement]').scrollIntoView({block:'center'})");
     const shot=await send('Page.captureScreenshot',{format:'png'});
     fs.writeFileSync(process.env.SCREENSHOT,Buffer.from(shot.result.data,'base64'));
   }
