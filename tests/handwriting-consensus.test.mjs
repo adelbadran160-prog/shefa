@@ -11,7 +11,7 @@ if (process.argv.length > 2&&!replay) {
   const between=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
   const vote=vm.runInNewContext([
     between('function Vq(', 'function __rxWordScore('),
-    between('function __rxHasWord(', 'function __rxStrong('),
+    between('function __rxHasWord(', 'function __rxForms('),
     between('function __rxEd(', 'var __rxP='),
     between('function __rxVote(', 'async function Vb('),
     '(reads)=>{const good=reads.filter(r=>r.ok).map(r=>Vq(r.result,"rx"));return __rxVote(good,good.length)}'
@@ -44,6 +44,12 @@ const sample = [
   [rx('150 mg'),rx('sofin cli'),rx('melingate cap'),rx('Concor','5 mg'),rx('Augmentin third'),rx('Telfast','60 mg'),rx('[غير واضح] cap'),rx('Rivan balynil'),rx('Nevoi chi')]
 ];
 const scenario=replay?'replay':process.env.READER_CASE||'recover';
+// Reproduce the disputed strings in the browser, with no worker traffic.
+const misread=scenario==='misread';
+if(misread){
+ const cases=[rx('ultrash neutra spt flnil'),rx('sof.'),rx('conkor','5 mg'),rx('lazix','40 mg')];
+ sample.splice(0,sample.length,cases,cases,cases);
+}
 const payloads=replay?process.argv.slice(2).map(f=>JSON.parse(fs.readFileSync(f,'utf8'))).filter(r=>r.ok).map(r=>r.result.drugs):sample;
 await send('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
   const real=window.fetch.bind(window), replies=${JSON.stringify(payloads)}, mode=${JSON.stringify(scenario)};
@@ -77,13 +83,23 @@ try {
   for(let i=0;i<50;i++){
     await sleep(500);
     rows=await ev(`[...document.querySelectorAll('[data-reader-row]')].map(x=>({text:x.innerText,editable:!!x.querySelector('input')}))`)||[];
-    if(rows.length>=(replay?4:9))break;
+    if(rows.length>=(replay||misread?4:9))break;
   }
   const requests=await ev('window.__requests');
-  assert.equal(requests.length,scenario==='recover'?6:5);
+  assert.equal(requests.length,misread?3:scenario==='recover'?6:5);
   assert.ok(requests.slice(1).every((t,k)=>t-requests[k]>=390),JSON.stringify(requests));
-  assert.equal(await ev("Number(document.querySelector('[data-reader-failed]')?.getAttribute('data-reader-failed')||0)"),scenario==='recover'?0:1);
-  if(replay){
+  assert.equal(await ev("Number(document.querySelector('[data-reader-failed]')?.getAttribute('data-reader-failed')||0)"),scenario==='recover'||misread?0:1);
+  if(misread){
+    const text=await ev('document.body.innerText');
+    assert.equal(rows.length,4);
+    assert.ok(rows[0].editable&&rows[0].text.includes('ultrash neutra spt flnil')&&rows[0].text.includes('مش لاقي في الكاتالوج'));
+    assert.ok(rows[1].editable&&rows[1].text.includes('[غير واضح]'));
+    assert.doesNotMatch(rows[1].text,/sof\.|القراءات متفقة|القراءات متقاربة/i);
+    assert.doesNotMatch(text,/ultra fair facial wash|الترا فير غسول للوجه/i);
+    assert.ok(!rows[2].editable&&!rows[3].editable);
+    assert.match(text,/كونكور/);
+    assert.match(text,/لا[زس]يكس/);
+  }else if(replay){
     const text=await ev('document.body.innerText');
     const target=rows.find(row=>/ultrash/i.test(row.text));
     assert.ok(target&&target.editable&&target.text.includes('مش لاقي في الكاتالوج'));
@@ -105,7 +121,7 @@ try {
   const text=await ev('document.body.innerText');
   assert.doesNotMatch(text, /sofa ananas|melatex|balkis|blemil|كونازول|Augmenten|Augmentan/i);
   }
-  if(!replay){
+  if(!replay&&!misread){
   const badges=await ev(`Array.from(document.querySelectorAll('[data-reader-agreement]'), badge=>{
     const row=badge.closest('[data-reader-row]'), name=badge.nextElementSibling;
     return {row:row?.getAttribute('data-reader-row'),name:name?.getAttribute('data-reader-name'),
