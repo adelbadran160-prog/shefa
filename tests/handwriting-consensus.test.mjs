@@ -43,8 +43,38 @@ const sample = [
   [rx('150 mg'),rx('sofin cli'),rx('melingate cap'),rx('Concor','5 mg'),rx('Augmentin second'),rx('Telfast','180 mg'),rx('[غير واضح] cap'),rx('Rivan balymil'),rx('Nevoi chi')],
   [rx('150 mg'),rx('sofin cli'),rx('melingate cap'),rx('Concor','5 mg'),rx('Augmentin third'),rx('Telfast','60 mg'),rx('[غير واضح] cap'),rx('Rivan balynil'),rx('Nevoi chi')]
 ];
+if(process.env.READER_CASE==='shelf'){
+  try {
+    await send('Page.navigate',{url:`http://127.0.0.1:${PORT}/`});await sleep(2300);
+    async function type(query){
+      await ev(`document.querySelector('input[type=search]').focus()`);
+      await send('Input.dispatchKeyEvent',{type:'rawKeyDown',key:'a',code:'KeyA',modifiers:2,windowsVirtualKeyCode:65});
+      await send('Input.dispatchKeyEvent',{type:'keyUp',key:'a',code:'KeyA',modifiers:2,windowsVirtualKeyCode:65});
+      await send('Input.insertText',{text:query});await sleep(450);
+      return await ev(`Array.from(document.querySelectorAll('[data-shelf-hit]'), el=>el.closest('.rs-item').innerText)`);
+    }
+    let pages=await type('enfamil');assert.equal(pages.length,3,JSON.stringify(pages));
+    assert.ok(pages.every(x=>x.includes('مصدر خارجي')));
+    await ev(`document.querySelector('[data-shelf-hit]').closest('.rs-item').click()`);await sleep(300);
+    const info=await ev(`(()=>{const c=document.querySelector('[data-shelf-card]');return c&&{text:c.innerText,links:[...c.querySelectorAll('a')].map(a=>a.href)}})()`);
+    assert.ok(info?.text.includes('حالة التسجيل غير متحققة'));
+    assert.equal(info.links.length,2);
+    assert.ok(info.links.some(u=>u.startsWith('https://eg.iherb.com/')));
+    assert.ok(info.links.some(u=>u.startsWith('https://www.enfamil.com/')));
+    assert.equal(await ev(`!!document.querySelector('#alts')`),false);
+    if(process.env.SCREENSHOT){const img=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(process.env.SCREENSHOT,Buffer.from(img.result.data,'base64'));}
+    await ev(`document.querySelector('button.rs-back').click()`);await sleep(350);
+    pages=await type('cerelac multigrain');assert.equal(pages.length,1,JSON.stringify(pages));
+    pages=await type('sofi life');assert.equal(pages.length,2,JSON.stringify(pages));
+    pages=await type('lixana');assert.equal(pages.length,0,JSON.stringify(pages));
+    console.log('PASS shelf: 3 Enfamil, 1 Cerelac, 2 Sofi Life; external evidence only, no inferred Lixana or substitute panel');
+  }finally{ws.close();chrome.kill('SIGKILL');server.close();}
+  process.exit(0);
+}
 const scenario=replay?'replay':process.env.READER_CASE||'recover';
 const alternatives=scenario==='options';
+const shelfscan=scenario==='shelfscan';
+if(shelfscan){const rr=[rx('Enfamil Reguline'),rx('Enfamil'),rx('Multigrain'),rx('Sofi')];sample.splice(0,sample.length,rr,rr,rr);}
 const outage=scenario==='outage', partialOutput=scenario==='partial-output', duplicates=scenario==='duplicates';
 // Reproduce the disputed strings in the browser, with no worker traffic.
 const misread=scenario==='misread', wordwise=scenario==='wordwise';
@@ -115,12 +145,12 @@ try {
     await sleep(500);
     rows=await ev(`[...document.querySelectorAll('[data-reader-row]')].map(x=>({text:x.innerText,editable:!!x.querySelector('input')}))`)||[];
     if(outage&&await ev(`document.body.innerText.includes('جوجل مش مستجيبة دلوقتي')`))break;
-    const expected=duplicates||partialOutput?3:scenario==='partial'?7:wordwise||hard?7:replay?2:misread||alternatives?4:9;
+    const expected=duplicates||partialOutput?3:scenario==='partial'?7:wordwise||hard?7:replay?2:misread||alternatives||shelfscan?4:9;
     if(!outage&&rows.length>=expected)break;
   }
   const requests=await ev('window.__requests');
   assert.ok((await ev('window.__browserReadTimers')).includes(75000));
-  assert.equal(requests.length,outage?6:partialOutput?5:duplicates?3:hard?6:misread||wordwise||alternatives?3:scenario==='recover'?6:replay?requests.length:5);
+  assert.equal(requests.length,outage?6:partialOutput?5:duplicates||shelfscan?3:hard?6:misread||wordwise||alternatives?3:scenario==='recover'?6:replay?requests.length:5);
   assert.ok(requests.slice(1).every((t,k)=>t-requests[k]>=390),JSON.stringify(requests));
   if(!outage){
   const failed=await ev("Number(document.querySelector('[data-reader-failed]')?.getAttribute('data-reader-failed')||0)");
@@ -140,6 +170,14 @@ try {
   }else if(partialOutput){
     assert.equal(rows.length,3);
     assert.ok(rows.every(x=>!x.text.includes('[غير واضح]')));
+  }else if(shelfscan){
+    assert.equal(rows.length,4);
+    assert.equal(await ev(`document.querySelectorAll('[data-rx-possibilities="0"] button').length`),1);
+    assert.match(rows[1].text,/العلامة موجودة، اكتب النوع الموجود على العبوة/);
+    assert.equal(await ev(`document.querySelectorAll('[data-rx-possibilities]').length`),1);
+    await ev(`document.querySelector('[data-rx-possibilities="0"] button').click()`);await sleep(300);
+    assert.ok(await ev(`document.querySelector('[data-shelf-card]')?.innerText.includes('ريجولاين')`));
+    assert.equal(await ev(`!!document.querySelector('#alts')`),false);
   }else if(duplicates){
     assert.equal(rows.length,3);
     assert.equal(rows.filter(x=>x.text.includes('Concor')).length,2);
@@ -215,7 +253,7 @@ try {
   const text=await ev('document.body.innerText');
   assert.doesNotMatch(text, /sofa ananas|melatex|balkis|blemil|كونازول|Augmenten|Augmentan/i);
   }
-  if(!replay&&!misread&&!wordwise&&!hard&&!alternatives&&!outage&&!partialOutput&&!duplicates&&scenario!=='partial'){
+  if(!replay&&!misread&&!wordwise&&!hard&&!alternatives&&!outage&&!partialOutput&&!duplicates&&!shelfscan&&scenario!=='partial'){
   const badges=await ev(`Array.from(document.querySelectorAll('[data-reader-agreement]'), badge=>{
     const row=badge.closest('[data-reader-row]'), name=badge.nextElementSibling;
     return {row:row?.getAttribute('data-reader-row'),name:name?.getAttribute('data-reader-name'),
