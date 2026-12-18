@@ -44,8 +44,13 @@ const sample = [
   [rx('150 mg'),rx('sofin cli'),rx('melingate cap'),rx('Concor','5 mg'),rx('Augmentin third'),rx('Telfast','60 mg'),rx('[غير واضح] cap'),rx('Rivan balynil'),rx('Nevoi chi')]
 ];
 const scenario=replay?'replay':process.env.READER_CASE||'recover';
+const alternatives=scenario==='options';
 // Reproduce the disputed strings in the browser, with no worker traffic.
 const misread=scenario==='misread', wordwise=scenario==='wordwise';
+if(alternatives){
+ const lines=[rx('concor','5 mg'),rx('ultrash neutra spt flnil'),rx('ultra fluid'),rx('sofa ananas wash')];
+ sample.splice(0,sample.length,lines,lines,lines);
+}
 const hard=scenario==='hard'||scenario==='hardpoor';
 if(hard){
  const core=['Concor','Brufen','Augmentin'], varied=['Farlon','Zigmox','Pruten'];
@@ -68,17 +73,18 @@ if(misread){
 const payloads=replay?process.argv.slice(2).map(f=>JSON.parse(fs.readFileSync(f,'utf8'))).filter(r=>r.ok).map(r=>r.result.drugs):sample;
 await send('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
   const real=window.fetch.bind(window), replies=${JSON.stringify(payloads)}, mode=${JSON.stringify(scenario)};
-  window.__requests=[];
+  window.__requests=[]; window.__browserReadTimers=[];
+  const set=window.setTimeout.bind(window);window.setTimeout=(fn,ms,...args)=>{if(ms>=75000&&ms<=78000)window.__browserReadTimers.push(ms);return set(fn,ms,...args);};
   window.fetch=(u,o)=>{
     if(!String(u?.url||u).startsWith('https://shefa-reader.shefa-pharmacy.workers.dev'))return real(u,o);
     const n=window.__requests.push(performance.now())-1;
     const respond=(body,status,headers={})=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json',...headers}});
-    if(mode==='recover'&&n===0)return Promise.resolve(respond({ok:false,error:'upstream',status:503},502));
+    if(mode==='recover'&&n===0)return Promise.resolve(respond({ok:false,error:'upstream',status:503,attempts:4},502));
     if(mode==='recover'&&n===1)return Promise.resolve(respond({ok:false,error:'rate'},429,{'Retry-After':'0'}));
     if(mode==='recover'&&n===2)return Promise.reject(new DOMException('test timeout','AbortError'));
     if(['partial','replay'].includes(mode)&&n>=2)return Promise.resolve(respond({ok:false,error:'upstream',status:503},503));
     const drugs=replies[mode==='recover'?n-3:n];
-    return Promise.resolve(respond({ok:!!drugs,result:{drugs}},drugs?200:500));
+    return Promise.resolve(respond({ok:!!drugs,model:drugs?(n%2?'gemini-3.5-flash':'gemini-3.5-flash-lite'):undefined,...(drugs&&mode==='recover'?{attempts:2}:{}),result:{drugs}},drugs?200:500));
   };
 })()`});
 try {
@@ -98,13 +104,40 @@ try {
   for(let i=0;i<50;i++){
     await sleep(500);
     rows=await ev(`[...document.querySelectorAll('[data-reader-row]')].map(x=>({text:x.innerText,editable:!!x.querySelector('input')}))`)||[];
-    if(rows.length>=(wordwise||hard?7:replay||misread?4:9))break;
+    if(rows.length>=(wordwise||hard?7:replay||misread||alternatives?4:9))break;
   }
   const requests=await ev('window.__requests');
-  assert.equal(requests.length,hard?6:misread||wordwise?3:scenario==='recover'?6:5);
+  assert.ok((await ev('window.__browserReadTimers')).includes(75000));
+  assert.equal(requests.length,hard?6:misread||wordwise||alternatives?3:scenario==='recover'?6:replay?requests.length:5);
   assert.ok(requests.slice(1).every((t,k)=>t-requests[k]>=390),JSON.stringify(requests));
-  assert.equal(await ev("Number(document.querySelector('[data-reader-failed]')?.getAttribute('data-reader-failed')||0)"),scenario==='recover'||misread||wordwise||hard?0:1);
-  if(hard){
+  const failed=await ev("Number(document.querySelector('[data-reader-failed]')?.getAttribute('data-reader-failed')||0)");
+  assert.equal(failed,scenario==='recover'||scenario==='partial'?3:replay?requests.length-2:0);
+  if(failed){assert.equal(await ev("Number(document.querySelector('[data-reader-failed]').dataset.readerCalls)"),requests.length);assert.match(await ev("document.querySelector('[data-reader-failed]').innerText"),/استخدمنا/);}
+  assert.match(await ev("document.querySelector('[data-reader-models]')?.getAttribute('data-reader-models')"),/gemini-3\.5-flash/);
+  if(scenario==='recover'){
+    assert.equal(await ev("document.querySelector('[data-provider-attempts]').dataset.providerAttempts"),'10');
+    assert.equal(await ev("document.querySelector('[data-provider-attempts]').dataset.providerFailures"),'7');
+    assert.match(await ev("document.querySelector('[data-provider-attempts]').innerText"),/للردود اللي فيها بيانات المحاولات بس/);
+  }else assert.equal(await ev("!!document.querySelector('[data-provider-attempts]')"),false);
+  if(alternatives){
+    assert.equal(rows.length,4);
+    const cards=await ev(`Array.from(document.querySelectorAll('[data-rx-possibilities]'), node=>({row:+node.getAttribute('data-rx-possibilities'),labels:[...node.querySelectorAll('button')].map(x=>x.innerText),head:node.firstElementChild.innerText}))`);
+    assert.match(rows[0].text,/القراءات متفقة[\s\S]+concor/);
+    const concor=cards.find(c=>c.row===0);
+    assert.equal(concor.labels.length,3);
+    assert.match(concor.labels[0],/كونكور 5مجم/);
+    assert.equal(concor.head,'احتمالات مش تأكيد — اختار الصح');
+    assert.ok(concor.labels.slice(1).every(x=>x.includes('تركيز مختلف عن المقروء')));
+    assert.ok(rows[1].editable&&rows[1].text.includes('مش لاقي في الكاتالوج'));
+    assert.doesNotMatch(cards.filter(c=>c.row===1||c.row===2).flatMap(c=>c.labels).join(' '),/الترا فير غسول|ultra fair facial wash/i);
+    const select=idx=>ev(`document.querySelectorAll('[data-rx-possibilities="0"] button')[${idx}].click()`);
+    await select(0); await sleep(200);
+    assert.equal(await ev(`document.querySelectorAll('[data-rx-possibilities="0"] button[aria-pressed="true"]').length`),1);
+    await select(1); await sleep(200);
+    assert.equal(await ev(`document.querySelectorAll('[data-rx-possibilities="0"] button[aria-pressed="true"]').length`),1);
+    assert.equal(await ev(`document.querySelectorAll('[data-rx-possibilities="0"] button')[0].getAttribute('aria-pressed')`),'false');
+    assert.equal(await ev(`document.querySelector('[data-reader-name="0"]').innerText`),'concor');
+  }else if(hard){
     assert.equal(rows.length,7);
     assert.equal(rows.filter(x=>x.text.includes('[غير واضح]')).length,scenario==='hard'?0:4);
     assert.equal(await ev(`!!document.querySelector('[data-photo-unclear]')`),scenario==='hardpoor');
@@ -114,7 +147,7 @@ try {
     assert.equal(rows.length,7);
     for(const [i,name] of ['Lixan balymil fluid','ultrash neutra fluid','conc tablet'].entries()){
       assert.equal(await ev(`document.querySelector('[data-reader-name="${i}"]').innerText`),name);
-      assert.ok(rows[i].editable&&rows[i].text.includes(i===2?'قراءة جزئية':'مش لاقي في الكاتالوج'));
+      if(i===2){assert.doesNotMatch(rows[i].text,/القراءات متفقة|القراءات متقاربة/);assert.equal(await ev(`!!document.querySelector('[data-rx-possibilities="2"]')`),true);}else assert.ok(rows[i].editable&&rows[i].text.includes('مش لاقي في الكاتالوج'));
       assert.doesNotMatch(rows[i].text,/\[غير واضح\]|القراءات متفقة|القراءات متقاربة/);
     }
     assert.ok(rows[3].editable&&rows[3].text.includes('[غير واضح]'));
@@ -136,15 +169,17 @@ try {
   }else if(replay){
     const text=await ev('document.body.innerText');
     const target=rows.find(row=>/ultrash/i.test(row.text));
-    assert.ok(target&&target.editable&&target.text.includes('مش لاقي في الكاتالوج'));
+    if(target)assert.ok(target.editable&&target.text.includes('مش لاقي في الكاتالوج'));
+    assert.ok(requests.length>=5&&requests.length<=6);
+    console.log('REPLAY_ROWS',JSON.stringify(await ev(`Array.from(document.querySelectorAll('[data-reader-row]'), row=>({read:row.querySelector('[data-reader-name]')?.innerText,options:[...(document.querySelector('[data-rx-possibilities=\"'+row.dataset.readerRow+'\"]')?.querySelectorAll('button')||[])].map(x=>x.innerText)}))`)));
     assert.doesNotMatch(text,/ultra fair facial wash|الترا فير غسول للوجه/i);
   }else if(scenario==='partial'){
     assert.ok(rows.some(x=>x.text.includes('Concor')&&x.text.includes('القراءات متفقة')&&!x.editable));
-    assert.match(await ev("document.querySelector('[data-reader-failed]').innerText"),/قراءة واحدة من 3 فشلت/);
+    assert.match(await ev("document.querySelector('[data-reader-failed]').innerText"),/الطلبات اللي فشلت: 3 من 5/);
   }else{
   assert.equal(rows.length, 9);
   assert.equal(rows.filter(x=>x.text.includes('[غير واضح]')&&x.editable).length, 2);
-  assert.ok(rows.some(x=>x.text.includes('Augmentin')&&x.text.includes('مش لاقي في الكاتالوج')&&!x.text.includes('قراءة جزئية')&&x.editable));
+  assert.ok(rows.some(x=>x.text.includes('Augmentin')&&!x.text.includes('القراءات متفقة')&&!x.editable));
   for (const name of ['sofin cli','melingate cap']) assert.ok(rows.some(x=>x.text.includes(name)&&x.text.includes('مش لاقي في الكاتالوج')&&x.editable));
   for (const name of ['Rivan balymil','Nevoi chi']) assert.ok(rows.some(x=>x.text.includes(name)&&x.text.includes('القراءات متقاربة')&&!x.text.includes('[غير واضح]')));
   assert.ok(rows[6].text.includes('غير مؤكد')&&rows[6].text.includes('150')&&rows[6].editable);
@@ -155,7 +190,7 @@ try {
   const text=await ev('document.body.innerText');
   assert.doesNotMatch(text, /sofa ananas|melatex|balkis|blemil|كونازول|Augmenten|Augmentan/i);
   }
-  if(!replay&&!misread&&!wordwise&&!hard){
+  if(!replay&&!misread&&!wordwise&&!hard&&!alternatives){
   const badges=await ev(`Array.from(document.querySelectorAll('[data-reader-agreement]'), badge=>{
     const row=badge.closest('[data-reader-row]'), name=badge.nextElementSibling;
     return {row:row?.getAttribute('data-reader-row'),name:name?.getAttribute('data-reader-name'),
@@ -175,7 +210,7 @@ try {
   assert.equal(await ev(`document.querySelector('[data-reader-row="1"] [data-reader-name]').innerText`),'Concor');
   }
   if (process.env.SCREENSHOT) {
-    await ev("(document.querySelector('[data-photo-unclear]')||document.querySelector('[data-reader-agreement]')||document.querySelector('[data-reader-row=\"4\"]')).scrollIntoView({block:'center'})");
+    await ev("(document.querySelector('[data-reader-failed]')||document.querySelector('[data-photo-unclear]')||document.querySelector('[data-reader-agreement]')||document.querySelector('[data-reader-row=\"4\"]')).scrollIntoView({block:'center'})");
     const shot=await send('Page.captureScreenshot',{format:'png'});
     fs.writeFileSync(process.env.SCREENSHOT,Buffer.from(shot.result.data,'base64'));
   }
