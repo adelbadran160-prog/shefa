@@ -11,7 +11,7 @@ if (process.argv.length > 2&&!replay) {
   const between=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
   const vote=vm.runInNewContext([
     between('function Vq(', 'function __rxWordScore('),
-    between('function __rxHasWord(', 'function __rxForms('),
+    between('function __rxHasWord(', 'function __rxCataloguePrefix('),
     between('function __rxEd(', 'var __rxP='),
     between('function __rxVote(', 'async function Vb('),
     '(reads)=>{const good=reads.filter(r=>r.ok).map(r=>Vq(r.result,"rx"));return __rxVote(good,good.length)}'
@@ -48,9 +48,9 @@ const scenario=replay?'replay':process.env.READER_CASE||'recover';
 const misread=scenario==='misread', wordwise=scenario==='wordwise';
 if(wordwise){
  sample.splice(0,sample.length,
-  [rx('Lixan balymil first fluid'),rx('ultrash neutra spt fluid'),rx('concor zulu tablet'),rx('farlon cap')],
-  [rx('Lixan balymil second fluid'),rx('ultrash neutra fluid'),rx('concor alpha tablet'),rx('zigmox cap')],
-  [rx('Lixan balynil third fluid'),rx('ultrash neutra glucon fluid'),rx('concor bravo tablet'),rx('pruten cap')]);
+  [rx('Lixan balymil first fluid'),rx('ultrash neutra spt fluid'),rx('conc zulu tablet'),rx('farlon cap'),rx('meli-gahe first'),rx('melindale cap first')],
+  [rx('Lixan balymil second fluid'),rx('ultrash neutra fluid'),rx('conc alpha tablet'),rx('zigmox cap'),rx('meli-gahe second'),rx('melindale cap second')],
+  [rx('Lixan balynil third fluid'),rx('ultrash neutra glucon fluid'),rx('conc bravo tablet'),rx('pruten cap'),rx('meli-gahe third'),rx('melindale cap third')]);
 }
 if(misread){
  const cases=[rx('ultrash neutra spt flnil'),rx('sof.'),rx('conkor','5 mg'),rx('lazix','40 mg')];
@@ -89,20 +89,24 @@ try {
   for(let i=0;i<50;i++){
     await sleep(500);
     rows=await ev(`[...document.querySelectorAll('[data-reader-row]')].map(x=>({text:x.innerText,editable:!!x.querySelector('input')}))`)||[];
-    if(rows.length>=(replay||misread||wordwise?4:9))break;
+    if(rows.length>=(wordwise?6:replay||misread?4:9))break;
   }
   const requests=await ev('window.__requests');
   assert.equal(requests.length,misread||wordwise?3:scenario==='recover'?6:5);
   assert.ok(requests.slice(1).every((t,k)=>t-requests[k]>=390),JSON.stringify(requests));
   assert.equal(await ev("Number(document.querySelector('[data-reader-failed]')?.getAttribute('data-reader-failed')||0)"),scenario==='recover'||misread||wordwise?0:1);
   if(wordwise){
-    assert.equal(rows.length,4);
-    for(const [i,name] of ['Lixan balymil fluid','ultrash neutra fluid','concor tablet'].entries()){
+    assert.equal(rows.length,6);
+    for(const [i,name] of ['Lixan balymil fluid','ultrash neutra fluid','conc tablet'].entries()){
       assert.equal(await ev(`document.querySelector('[data-reader-name="${i}"]').innerText`),name);
-      assert.ok(rows[i].editable&&rows[i].text.includes('قراءة جزئية'));
+      assert.ok(rows[i].editable&&rows[i].text.includes(i===2?'قراءة جزئية':'مش لاقي في الكاتالوج'));
       assert.doesNotMatch(rows[i].text,/\[غير واضح\]|القراءات متفقة|القراءات متقاربة/);
     }
     assert.ok(rows[3].editable&&rows[3].text.includes('[غير واضح]'));
+    for(const [idx,name] of [[4,'meli-gahe'],[5,'melindale cap']]){
+      assert.ok(rows[idx].editable&&rows[idx].text.includes(name)&&rows[idx].text.includes('مش لاقي في الكاتالوج'));
+      assert.doesNotMatch(rows[idx].text,/قراءة جزئية/);
+    }
     assert.equal(await ev(`document.querySelectorAll('[data-reader-agreement]').length`),0);
   }else if(misread){
     const text=await ev('document.body.innerText');
@@ -156,7 +160,7 @@ try {
   assert.equal(await ev(`document.querySelector('[data-reader-row="1"] [data-reader-name]').innerText`),'Concor');
   }
   if (process.env.SCREENSHOT) {
-    await ev("(document.querySelector('[data-reader-agreement]')||document.querySelector('[data-reader-row]')).scrollIntoView({block:'center'})");
+    await ev("(document.querySelector('[data-reader-agreement]')||document.querySelector('[data-reader-row=\"4\"]')).scrollIntoView({block:'center'})");
     const shot=await send('Page.captureScreenshot',{format:'png'});
     fs.writeFileSync(process.env.SCREENSHOT,Buffer.from(shot.result.data,'base64'));
   }
