@@ -65,7 +65,7 @@ console.log('fastum 50 g visible: ' + /50 gm/i.test(fastum));
 if (!fs.existsSync(path.join(ROOT, 'ocr/ara.traineddata.gz'))) fail.push('the Arabic model is not in the app');
 const SRC = fs.readFileSync(path.join(ROOT, 'out/main.js'), 'utf8');
 if (!/function __lrFixAr\(/.test(SRC)) fail.push('the Arabic line fix is missing');
-const fixSrc = SRC.slice(SRC.indexOf('function __lrFixAr'), SRC.indexOf('async function __lrRead'));
+const fixSrc = SRC.slice(SRC.indexOf('function __lrFixAr'), SRC.indexOf('function __lrOnce'));
 const __lrFixAr = new Function('return ' + fixSrc.trim())();
 const fixed = __lrFixAr('صارقا مجم 500 لوداناب');
 console.log('line fix: ' + fixed);
