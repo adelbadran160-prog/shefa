@@ -258,9 +258,12 @@ async function __lrRead(f,g){var ls=[];for(var k=0;k<3;k++){var t=await (__lrCha
  out.labs=(Array.isArray(out.labs)?out.labs:[]).map(v=>T(v)).filter(v=>v&&v.length<=40);
  return out
 }
+function __rxWordScore(t){var n=0,ws=String(t||"").split(/\s+/);for(var i=0;i<ws.length;i++){var w=ws[i].replace(/[^A-Za-z\u0600-\u06FF]/g,"");if(w.length>=4&&(/[aeiouy]/i.test(w)||/[\u0600-\u06FF]/.test(w)))n+=w.length>=6?2:1}return n}
+async function __rxOrient(a){var bmp=await createImageBitmap(a),mx=Math.max(bmp.width,bmp.height),sc=Math.min(1,400/mx);var w=Math.max(1,Math.round(bmp.width*sc)),h=Math.max(1,Math.round(bmp.height*sc));var cv=document.createElement("canvas");cv.width=w;cv.height=h;var g=cv.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,w,h);g.drawImage(bmp,0,0,w,h);var d=g.getImageData(0,0,w,h).data,rows=new Array(h).fill(0),cols=new Array(w).fill(0);for(var y=0;y<h;y++){for(var x=0;x<w;x++){var o=(y*w+x)*4,ink=255-(d[o]*0.3+d[o+1]*0.59+d[o+2]*0.11);rows[y]+=ink;cols[x]+=ink}}function varr(v){var m=0,i2;for(i2=0;i2<v.length;i2++)m+=v[i2];m/=v.length;var s2=0;for(i2=0;i2<v.length;i2++)s2+=(v[i2]-m)*(v[i2]-m);return s2/v.length}var rv=varr(rows),cv2=varr(cols),base=(rv>=cv2)?[0,180]:[90,270];var best={angle:base[0],score:-1};for(var k=0;k<2;k++){var ang=base[k],rot=(ang%180)!==0,cw=rot?h:w,ch=rot?w:h;var c2=document.createElement("canvas");c2.width=cw;c2.height=ch;var g2=c2.getContext("2d");g2.fillStyle="#fff";g2.fillRect(0,0,cw,ch);g2.translate(cw/2,ch/2);g2.rotate(ang*Math.PI/180);g2.drawImage(bmp,-w/2,-h/2,w,h);var blob=await new Promise(function(r){c2.toBlob(r,"image/jpeg",.9)});if(!blob)continue;var txt="";try{txt=await __lrOnce(new File([blob],"o.jpg",{type:"image/jpeg"}),"eng")}catch(e){}var s3=__rxWordScore(txt);if(s3>best.score)best={angle:ang,score:s3}}return best}
 async function Dc(a,i="rx"){
+ let __o={angle:0,score:-1};try{__o=await __rxOrient(a)}catch(e){}
  let e=await createImageBitmap(a),mx=Math.max(e.width,e.height),target=Math.min(2400,Math.max(1500,mx)),l=target/mx,n=document.createElement("canvas");
- n.width=Math.round(e.width*l);n.height=Math.round(e.height*l);n.getContext("2d").drawImage(e,0,0,n.width,n.height);
+ var _rw=Math.round(e.width*l),_rh=Math.round(e.height*l),ang=__o.angle||0,rot=(ang%180)!==0;n.width=rot?_rh:_rw;n.height=rot?_rw:_rh;var _g=n.getContext("2d");_g.fillStyle="#fff";_g.fillRect(0,0,n.width,n.height);_g.translate(n.width/2,n.height/2);_g.rotate(ang*Math.PI/180);_g.drawImage(e,-_rw/2,-_rh/2,_rw,_rh);
  const t=n.toDataURL("image/jpeg",.85).split(",")[1];
  const T0=Date.now(),BUDGET=70000,TRIES=1;let last;
  for(let k=0;k<TRIES;k++){
