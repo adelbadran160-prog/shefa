@@ -45,6 +45,7 @@ const sample = [
 ];
 const scenario=replay?'replay':process.env.READER_CASE||'recover';
 const alternatives=scenario==='options';
+const outage=scenario==='outage', partialOutput=scenario==='partial-output', duplicates=scenario==='duplicates';
 // Reproduce the disputed strings in the browser, with no worker traffic.
 const misread=scenario==='misread', wordwise=scenario==='wordwise';
 if(alternatives){
@@ -70,6 +71,15 @@ if(misread){
  const cases=[rx('ultrash neutra spt flnil'),rx('sof.'),rx('conkor','5 mg'),rx('lazix','40 mg')];
  sample.splice(0,sample.length,cases,cases,cases);
 }
+if(outage||partialOutput){
+ const first=['Concor','Brufen','Augmentin','Farlon','Quenax','Sefuran','Velix'];
+ const other=['Concor','Brufen','Augmentin','Zigmox','Bespal','Tadex','Molpin'];
+ const count=outage?7:4;sample.splice(0,sample.length,first.slice(0,count).map(x=>rx(x)),other.slice(0,count).map(x=>rx(x)));
+}
+if(duplicates){
+ const listing=[rx('Concor','5 mg'),rx('Concor','5 mg'),rx('Concor','10 mg'),rx('Flagyl','500 mg')];
+ sample.splice(0,sample.length,listing,listing,listing);
+}
 const payloads=replay?process.argv.slice(2).map(f=>JSON.parse(fs.readFileSync(f,'utf8'))).filter(r=>r.ok).map(r=>r.result.drugs):sample;
 await send('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
   const real=window.fetch.bind(window), replies=${JSON.stringify(payloads)}, mode=${JSON.stringify(scenario)};
@@ -82,7 +92,7 @@ await send('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
     if(mode==='recover'&&n===0)return Promise.resolve(respond({ok:false,error:'upstream',status:503,attempts:4},502));
     if(mode==='recover'&&n===1)return Promise.resolve(respond({ok:false,error:'rate'},429,{'Retry-After':'0'}));
     if(mode==='recover'&&n===2)return Promise.reject(new DOMException('test timeout','AbortError'));
-    if(['partial','replay'].includes(mode)&&n>=2)return Promise.resolve(respond({ok:false,error:'upstream',status:503},503));
+    if(['partial','replay','outage','partial-output'].includes(mode)&&n>=2)return Promise.resolve(respond({ok:false,error:'upstream',status:503},503));
     const drugs=replies[mode==='recover'?n-3:n];
     return Promise.resolve(respond({ok:!!drugs,model:drugs?(n%2?'gemini-3.5-flash':'gemini-3.5-flash-lite'):undefined,...(drugs&&mode==='recover'?{attempts:2}:{}),result:{drugs}},drugs?200:500));
   };
@@ -104,14 +114,17 @@ try {
   for(let i=0;i<50;i++){
     await sleep(500);
     rows=await ev(`[...document.querySelectorAll('[data-reader-row]')].map(x=>({text:x.innerText,editable:!!x.querySelector('input')}))`)||[];
-    if(rows.length>=(wordwise||hard?7:replay||misread||alternatives?4:9))break;
+    if(outage&&await ev(`document.body.innerText.includes('جوجل مش مستجيبة دلوقتي')`))break;
+    const expected=duplicates||partialOutput?3:scenario==='partial'?7:wordwise||hard?7:replay?2:misread||alternatives?4:9;
+    if(!outage&&rows.length>=expected)break;
   }
   const requests=await ev('window.__requests');
   assert.ok((await ev('window.__browserReadTimers')).includes(75000));
-  assert.equal(requests.length,hard?6:misread||wordwise||alternatives?3:scenario==='recover'?6:replay?requests.length:5);
+  assert.equal(requests.length,outage?6:partialOutput?5:duplicates?3:hard?6:misread||wordwise||alternatives?3:scenario==='recover'?6:replay?requests.length:5);
   assert.ok(requests.slice(1).every((t,k)=>t-requests[k]>=390),JSON.stringify(requests));
+  if(!outage){
   const failed=await ev("Number(document.querySelector('[data-reader-failed]')?.getAttribute('data-reader-failed')||0)");
-  assert.equal(failed,scenario==='recover'||scenario==='partial'?3:replay?requests.length-2:0);
+  assert.equal(failed,scenario==='recover'||scenario==='partial'||partialOutput?3:replay?requests.length-2:0);
   if(failed){assert.equal(await ev("Number(document.querySelector('[data-reader-failed]').dataset.readerCalls)"),requests.length);assert.match(await ev("document.querySelector('[data-reader-failed]').innerText"),/استخدمنا/);}
   assert.match(await ev("document.querySelector('[data-reader-models]')?.getAttribute('data-reader-models')"),/gemini-3\.5-flash/);
   if(scenario==='recover'){
@@ -119,7 +132,19 @@ try {
     assert.equal(await ev("document.querySelector('[data-provider-attempts]').dataset.providerFailures"),'7');
     assert.match(await ev("document.querySelector('[data-provider-attempts]').innerText"),/للردود اللي فيها بيانات المحاولات بس/);
   }else assert.equal(await ev("!!document.querySelector('[data-provider-attempts]')"),false);
-  if(alternatives){
+  }
+  if(outage){
+    assert.equal(rows.length,0);
+    assert.match(await ev('document.body.innerText'),/جوجل مش مستجيبة دلوقتي، جرّب تاني بعد شوية/);
+    assert.equal(await ev(`document.querySelectorAll('[data-reader-failed],[data-photo-unclear],[data-rx-possibilities]').length`),0);
+  }else if(partialOutput){
+    assert.equal(rows.length,3);
+    assert.ok(rows.every(x=>!x.text.includes('[غير واضح]')));
+  }else if(duplicates){
+    assert.equal(rows.length,3);
+    assert.equal(rows.filter(x=>x.text.includes('Concor')).length,2);
+    assert.ok(rows.some(x=>x.text.includes('5 mg'))&&rows.some(x=>x.text.includes('10 mg')));
+  }else if(alternatives){
     assert.equal(rows.length,4);
     const cards=await ev(`Array.from(document.querySelectorAll('[data-rx-possibilities]'), node=>({row:+node.getAttribute('data-rx-possibilities'),labels:[...node.querySelectorAll('button')].map(x=>x.innerText),head:node.firstElementChild.innerText}))`);
     assert.match(rows[0].text,/القراءات متفقة[\s\S]+concor/);
@@ -190,7 +215,7 @@ try {
   const text=await ev('document.body.innerText');
   assert.doesNotMatch(text, /sofa ananas|melatex|balkis|blemil|كونازول|Augmenten|Augmentan/i);
   }
-  if(!replay&&!misread&&!wordwise&&!hard&&!alternatives){
+  if(!replay&&!misread&&!wordwise&&!hard&&!alternatives&&!outage&&!partialOutput&&!duplicates&&scenario!=='partial'){
   const badges=await ev(`Array.from(document.querySelectorAll('[data-reader-agreement]'), badge=>{
     const row=badge.closest('[data-reader-row]'), name=badge.nextElementSibling;
     return {row:row?.getAttribute('data-reader-row'),name:name?.getAttribute('data-reader-name'),
@@ -210,7 +235,7 @@ try {
   assert.equal(await ev(`document.querySelector('[data-reader-row="1"] [data-reader-name]').innerText`),'Concor');
   }
   if (process.env.SCREENSHOT) {
-    await ev("(document.querySelector('[data-reader-failed]')||document.querySelector('[data-photo-unclear]')||document.querySelector('[data-reader-agreement]')||document.querySelector('[data-reader-row=\"4\"]')).scrollIntoView({block:'center'})");
+    await ev("([...document.querySelectorAll('.rs-warn')].find(x=>x.textContent.includes('جوجل مش مستجيبة'))||document.querySelector('[data-reader-failed]')||document.querySelector('[data-photo-unclear]')||document.querySelector('[data-reader-agreement]')||document.querySelector('[data-reader-row=\"4\"]')).scrollIntoView({block:'center'})");
     const shot=await send('Page.captureScreenshot',{format:'png'});
     fs.writeFileSync(process.env.SCREENSHOT,Buffer.from(shot.result.data,'base64'));
   }
