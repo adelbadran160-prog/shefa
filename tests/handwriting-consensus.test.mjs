@@ -5,7 +5,7 @@ import http from 'node:http'; import fs from 'node:fs'; import path from 'node:p
 const ROOT=path.resolve(import.meta.dirname,'..'), IMG=path.join(ROOT,'tests/fixtures/rx-phone.png');
 // Optional private replay: pass the three JSON responses from one session.
 // Inputs are read from disk and never included in this test or sent anywhere.
-const replay=process.env.REPLAY_CLOUD==='1', reference=process.env.READER_CASE==='reference';
+const prose=process.env.READER_CASE==='prose', union=process.env.READER_CASE==='union', replay=process.env.REPLAY_CLOUD==='1', reference=process.env.READER_CASE==='reference'||union||prose;
 if (process.argv.length > 2&&!replay&&!reference) {
   const src=fs.readFileSync(path.join(ROOT,'out/main.js'),'utf8');
   const between=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
@@ -71,7 +71,7 @@ if(process.env.READER_CASE==='shelf'){
   }finally{ws.close();chrome.kill('SIGKILL');server.close();}
   process.exit(0);
 }
-const scenario=replay?'replay':process.env.READER_CASE||'recover';
+const scenario=union||prose?'reference':replay?'replay':process.env.READER_CASE||'recover';
 const alternatives=scenario==='options', partialRate=scenario==='partial-rate';
 const shelfscan=scenario==='shelfscan';
 if(shelfscan){const rr=[rx('Enfamil Reguline'),rx('Enfamil'),rx('Multigrain'),rx('Sofi')];sample.splice(0,sample.length,rr,rr,rr);}
@@ -111,6 +111,13 @@ if(duplicates){
  sample.splice(0,sample.length,listing,listing,listing);
 }
 const rawReference=reference?process.argv.slice(2).map(f=>JSON.parse(fs.readFileSync(f,'utf8'))):[];
+// Union case: one saved response also saw a line the others never returned.
+if(union&&rawReference[0])rawReference[0].result.drugs.push({name:'Gyno Cost',strength:'100 mg'});
+// Prose case: one response wrote its reasoning into the strength field and another into the name.
+if(prose&&rawReference[0]&&rawReference[2]){
+  rawReference[0].result.drugs[0].strength="T. cryptographic or similar abbreviation... let's check starts cyt, ends T., letters 8";
+  rawReference[2].result.drugs[1].name="let's check the letters: probably Vibramycin";
+}
 const payloads=replay?process.argv.slice(2).map(f=>JSON.parse(fs.readFileSync(f,'utf8'))).filter(r=>r.ok).map(r=>r.result.drugs):sample;
 await send('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
   const real=window.fetch.bind(window), replies=${JSON.stringify(payloads)}, reference=${JSON.stringify(rawReference)}, mode=${JSON.stringify(scenario)};
@@ -180,7 +187,20 @@ try {
     assert.match(await ev("document.querySelector('[data-provider-attempts]').innerText"),/للردود اللي فيها بيانات المحاولات بس/);
   }else assert.equal(await ev("!!document.querySelector('[data-provider-attempts]')"),false);
   }
-  if(reference){
+  if(prose){
+    assert.equal(rows.length,3);
+    const text=await ev('document.body.innerText');
+    assert.doesNotMatch(text,/cryptographic|let'?s|abbreviation|letters|probably/i);
+    assert.deepEqual(await ev(`Array.from(document.querySelectorAll('[data-reader-name]'),x=>x.textContent.trim())`),['Cytotec','Vibramycin','Flagyl']);
+    assert.equal(await ev(`document.querySelectorAll('[data-strength-evidence],[data-strength-single]').length`),0);
+  }else if(union){
+    assert.equal(rows.length,4);
+    const single=await ev(`Array.from(document.querySelectorAll('[data-reader-single]'),x=>[x.getAttribute('data-reader-single'),x.innerText])`);
+    assert.deepEqual(single.map(x=>x[0]),['3']);
+    assert.match(single[0][1],/ظهر في قراءة واحدة/);
+    assert.match(rows[3].text,/Gyno Cost/);
+    assert.equal(await ev(`document.querySelectorAll('[data-reader-agreement]').length`),3);
+  }else if(reference){
     assert.equal(rows.length,3);
     const names=await ev(`Array.from(document.querySelectorAll('[data-reader-name]'),x=>x.textContent.trim().toLowerCase())`);
     assert.deepEqual(names,['cytotec','vibramycin','flagyl']);

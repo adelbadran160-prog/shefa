@@ -302,6 +302,9 @@ async function __lrRead(f,g){var ls=[];for(var k=0;k<3;k++){var t=await (__lrCha
  const drugs=Array.isArray(out.drugs)?out.drugs:[];
  out.drugs=drugs.map(raw=>{const o=raw&&typeof raw==="object"?raw:{};
   const _p=PEEL(o.name);const d={name:NAME(_p.name),strength:STR(o.strength)||(_p.strength?STR(_p.strength):""),form:mode==="box"?FORM(o.form||_p.form):"",instruction:"",expiry:EXP(o.expiry),starts:LET(o.starts,4),ends:LET(o.ends,3),letters:NUM(o.letters),illegible:o.illegible===true,raw:T(o.name).slice(0,60),pack:String(_p.pack||""),packForm:String(_p.form||"")};
+   // Drop a field the model filled with prose; the row itself stays, the junk does not.
+   if(__rxProse(o.name)||__rxProse(_p.name)){d.name="";d.raw="";d.illegible=true;}
+   if(__rxProse(String(o.strength||""))){d.strength="";d.readStrength="";}
   if(mode==="rx"){const numeric=T(o.strength).replace(/[\u0660-\u0669]/g,d=>String.fromCharCode(d.charCodeAt(0)-1584)).replace(/[\u06F0-\u06F9]/g,d=>String.fromCharCode(d.charCodeAt(0)-1728));d.readStrength=d.strength||(/^\d+(?:[.,]\d+)?$/.test(numeric)&&numeric.length<=16?numeric:"");}
   const cf=CONF(o.confidence);if(cf)d.confidence=cf;return d
  }).map(d=>{d.rejected=!d.name&&!d.illegible;return d}).filter(d=>d.name||d.illegible||d.starts||d.ends||d.rejected);out.drugs=(function(a){const sn=new Set();return a.filter(d=>{if(d.name)return !0;const k=String(d.raw||"").toLowerCase().trim();if(!k)return !0;if(sn.has(k))return !1;sn.add(k);return !0})})(out.drugs);
@@ -380,7 +383,18 @@ async function Dc(a,i="rx",session){
   }finally{clearTimeout(to);}
  }
  throw last||new Error("fail")
-}function __rxNameForVote(text){
+}function __rxProse(value){
+ // The model sometimes writes its reasoning into a field. That text never reaches a pharmacist.
+ const t=String(value||"").trim();if(!t)return false;
+ if(t.length>40)return true;
+ if(/(?:^|\s)(?:let'?s|check|checking|letters?|abbreviation|similar|starts?|ends?|probably|maybe|likely|thought|thinking|therefore|thus|the name|this is|it is)(?:\s|$)/i.test(t))return true;
+ const marks=(t.match(/[.,;:!?()"\u201c\u201d]/g)||[]).length;
+ if(marks>1)return true;
+ if(/\.$/.test(t)&&!/^[A-Za-z][A-Za-z-]{1,}\s+[Tt]\.$/.test(t))return true;
+ if(!/^[\p{Script=Latin}\p{Script=Arabic}0-9 .%/+\-]+$/u.test(t))return true;
+ return false;
+}
+function __rxNameForVote(text){
  // A separate terminal “T.” is a scribal form abbreviation; don't drop the name with it.
  return String(text||"").trim().replace(/\s+[tT]\.\s*$/u,"");
 }
@@ -424,13 +438,26 @@ function __rxVote(reads,requested,minVotes){
  const raw=u=>u.raw||u.name||"";
  const unclear="[غير واضح]";
  const winner=values=>{const m=new Map();for(const value of values)m.set(value,(m.get(value)||0)+1);const sorted=[...m].sort((a,b)=>b[1]-a[1]);return sorted[0]?.[1]>=needed&&sorted[0][1]!==sorted[1]?.[1]?sorted[0]:undefined};
- reads.forEach((r,run)=>r.drugs.forEach((u,row)=>{
-  // When a read has skipped or added a row, don't splice words by position.
-  const key=JSON.stringify([raw(u),u.name,u.strength]);
-  const group=sameLayout?(groups[row]||(groups[row]={items:[],runs:new Set(),row})):groups.find(g=>g.key===key&&!g.runs.has(run));
-  const g=group||{key,items:[],runs:new Set(),row};if(!group)groups.push(g);
-  g.items.push(u);g.runs.add(run);
- }));
+ if(sameLayout){
+  reads.forEach((r,run)=>r.drugs.forEach((u,row)=>{
+   const group=groups[row]||(groups[row]={items:[],runs:new Set(),row});
+   group.items.push(u);group.runs.add(run);
+  }));
+ }else{
+  // Reads that returned a different number of lines: match each line to the nearest line
+  // already known, and keep a line only one read saw instead of dropping it.
+  const norm=u=>__rxN(__rxNameForVote(u.name)||u.name||"");
+  reads.forEach((r,run)=>r.drugs.forEach(u=>{
+   let at=-1,best=99;
+   for(let k=0;k<groups.length;k++){
+    if(groups[k].runs.has(run))continue;
+    const d=Math.min(...groups[k].items.map(x=>__rxEd(norm(u),norm(x))));
+    if(d<best){best=d;at=k;}
+   }
+   if(at<0||best>2){groups.push({items:[u],runs:new Set([run]),row:groups.length});return;}
+   groups[at].items.push(u);groups[at].runs.add(run);
+  }));
+ }
  const usable=u=>!u.illegible&&__rxReadableName(__rxNameForVote(u.name))&&__rxReadableName(__rxNameForVote(raw(u)));
  const normal=w=>w.toLowerCase();
  const lex=(a,b)=>a<b?-1:a>b?1:0;
@@ -468,6 +495,11 @@ function __rxVote(reads,requested,minVotes){
  }
  const drugs=groups.sort((a,b)=>a.row-b.row).map(g=>{
   const clean=g.items.filter(usable);
+  // A line only one read saw is shown, not thrown away: the pharmacist decides, we never hide it.
+  if(g.runs.size===1&&clean.length===1&&__rxReadableName(__rxNameForVote(clean[0].name))){
+   const one=__rxNameForVote(clean[0].name),single=__rxStrengthClean(clean[0].readStrength||clean[0].strength);
+   return {name:one,raw:one,strength:"",strengthEvidence:[],strengthSingle:single?[single]:[],matchable:false,firstExact:false,partial:true,shortened:false,illegible:false,singleRead:true,votes:1,approximate:false};
+  }
   const {strength,strengthEvidence,strengthSingle}=__rxStrengthVotes(g.items,needed);
   const input=clean.map(u=>__rxNameForVote(u.name).split(/\s+/)).sort((a,b)=>b.length-a.length||lex(a.join(" "),b.join(" ")));
   const first=voteWord(input.map(w=>w[0]),true);
@@ -675,6 +707,7 @@ ga(M),La(H);{let ta=[];M.drugs.forEach((G,ve)=>{
 const options=[...new Set(H.flatMap(G=>G.idx||[]))].slice(0,3);
 const readable=!!f.name&&!f.illegible&&!__rxUnclear(f.name), agreement=ea==="rx"&&readable&&!f.partial&&f.votes>=2&&!(f.strengthEvidence?.length>1);
 const heading=readable?d.default.createElement("div",{"data-reader-heading":M,style:{display:"grid",justifyItems:"start",gap:4}},
+ f.singleRead?d.default.createElement("b",{className:"rs-sm","data-reader-single":M,style:{background:"#e5e7eb",color:"#10231f",border:0}},a==="ar"?"ظهر في قراءة واحدة، راجعه":"Seen in one read, check it"):null,
  agreement?d.default.createElement("b",{className:"rs-sm","data-reader-agreement":f.approximate?"near":"exact",style:{background:"#e5e7eb",color:"#10231f",border:0}},
  f.approximate?(a==="ar"?"القراءات متقاربة، راجعها بنفسك":"Reads are similar, check them yourself"):(a==="ar"?"القراءات متفقة، راجعها بنفسك":"Reads agree, check it yourself")):null,
  d.default.createElement("b",{"data-reader-name":M,dir:"auto"},f.name)):null;
