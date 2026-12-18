@@ -5,8 +5,8 @@ import http from 'node:http'; import fs from 'node:fs'; import path from 'node:p
 const ROOT=path.resolve(import.meta.dirname,'..'), IMG=path.join(ROOT,'tests/fixtures/rx-phone.png');
 // Optional private replay: pass the three JSON responses from one session.
 // Inputs are read from disk and never included in this test or sent anywhere.
-const replay=process.env.REPLAY_CLOUD==='1';
-if (process.argv.length > 2&&!replay) {
+const replay=process.env.REPLAY_CLOUD==='1', reference=process.env.READER_CASE==='reference';
+if (process.argv.length > 2&&!replay&&!reference) {
   const src=fs.readFileSync(path.join(ROOT,'out/main.js'),'utf8');
   const between=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
   const vote=vm.runInNewContext([
@@ -110,15 +110,17 @@ if(duplicates){
  const listing=[rx('Concor','5 mg'),rx('Concor','5 mg'),rx('Concor','10 mg'),rx('Flagyl','500 mg')];
  sample.splice(0,sample.length,listing,listing,listing);
 }
+const rawReference=reference?process.argv.slice(2).map(f=>JSON.parse(fs.readFileSync(f,'utf8'))):[];
 const payloads=replay?process.argv.slice(2).map(f=>JSON.parse(fs.readFileSync(f,'utf8'))).filter(r=>r.ok).map(r=>r.result.drugs):sample;
 await send('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
-  const real=window.fetch.bind(window), replies=${JSON.stringify(payloads)}, mode=${JSON.stringify(scenario)};
+  const real=window.fetch.bind(window), replies=${JSON.stringify(payloads)}, reference=${JSON.stringify(rawReference)}, mode=${JSON.stringify(scenario)};
   window.__requests=[]; window.__browserReadTimers=[];
   const set=window.setTimeout.bind(window);window.setTimeout=(fn,ms,...args)=>{if(ms>=75000&&ms<=78000)window.__browserReadTimers.push(ms);return set(fn,ms,...args);};
   window.fetch=(u,o)=>{
     if(!String(u?.url||u).startsWith('https://shefa-reader.shefa-pharmacy.workers.dev'))return real(u,o);
     const n=window.__requests.push(performance.now())-1;
     const respond=(body,status,headers={})=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json',...headers}});
+    if(mode==='reference')return Promise.resolve(respond(reference[n]||{ok:false},reference[n]?200:500));
     if(mode==='partial-rate'){
       const pages={0:['R. Valira mix','Farlon','Nestrile'],3:['Orimox','Zephrin'],4:['Voltaren','Panadol']};
       if(pages[n])return Promise.resolve(respond({ok:true,model:'gemini-3.5-flash-lite',attempts:1,result:{drugs:pages[n].map(name=>({name}))}},200));
@@ -150,12 +152,15 @@ try {
     await sleep(500);
     rows=await ev(`[...document.querySelectorAll('[data-reader-row]')].map(x=>({text:x.innerText,editable:!!x.querySelector('input')}))`)||[];
     if(outage&&await ev(`document.body.innerText.includes('جوجل مش مستجيبة دلوقتي')`))break;
-    const expected=duplicates||partialOutput||partialRate?3:scenario==='partial'?7:wordwise||hard?7:replay?2:misread||alternatives||shelfscan?4:9;
-    if(!outage&&rows.length>=expected)break;
+    const expected=duplicates||partialOutput||partialRate||reference?3:scenario==='partial'?7:wordwise||hard?7:replay?2:misread||alternatives||shelfscan?4:9;
+    // Wait for the scheduled calls to finish too: an earlier 2-read consensus must not end the wait.
+    const wantCalls=reference?3:partialRate?6:outage?6:partialOutput?5:duplicates||shelfscan?3:hard?6:misread||wordwise||alternatives?3:scenario==='recover'?6:replay?0:5;
+    const calls=(await ev('window.__requests'))||[];
+    if(!outage&&rows.length>=expected&&(!wantCalls||calls.length>=wantCalls))break;
   }
   const requests=await ev('window.__requests');
   assert.ok((await ev('window.__browserReadTimers')).includes(75000));
-  assert.equal(requests.length,partialRate?6:outage?6:partialOutput?5:duplicates||shelfscan?3:hard?6:misread||wordwise||alternatives?3:scenario==='recover'?6:replay?requests.length:5);
+  assert.equal(requests.length,reference?3:partialRate?6:outage?6:partialOutput?5:duplicates||shelfscan?3:hard?6:misread||wordwise||alternatives?3:scenario==='recover'?6:replay?requests.length:5);
   assert.ok(requests.slice(1).every((t,k)=>t-requests[k]>=4990),JSON.stringify(requests));
   if(partialRate){
     assert.equal(await ev("document.querySelector('[data-reader-failed]').dataset.readerFailed"),'3');
@@ -164,7 +169,7 @@ try {
     assert.equal(await ev(`document.querySelectorAll('[data-reader-agreement],[data-photo-unclear],[data-rx-possibilities]').length`),0);
     assert.match(rows[0].text,/R[.] Valira mix/);
     assert.equal(await ev(`document.querySelectorAll('[data-rejected]').length`),0);
-  }else if(!outage){
+  }else if(!outage&&!reference){
   const failed=await ev("Number(document.querySelector('[data-reader-failed]')?.getAttribute('data-reader-failed')||0)");
   assert.equal(failed,scenario==='recover'||scenario==='partial'||partialOutput?3:replay?requests.length-2:0);
   if(failed){assert.equal(await ev("Number(document.querySelector('[data-reader-failed]').dataset.readerCalls)"),requests.length);assert.match(await ev("document.querySelector('[data-reader-failed]').innerText"),/استخدمنا/);}
@@ -175,12 +180,25 @@ try {
     assert.match(await ev("document.querySelector('[data-provider-attempts]').innerText"),/للردود اللي فيها بيانات المحاولات بس/);
   }else assert.equal(await ev("!!document.querySelector('[data-provider-attempts]')"),false);
   }
-  if(partialRate){
+  if(reference){
+    assert.equal(rows.length,3);
+    const names=await ev(`Array.from(document.querySelectorAll('[data-reader-name]'),x=>x.textContent.trim().toLowerCase())`);
+    assert.deepEqual(names,['cytotec','vibramycin','flagyl']);
+    assert.deepEqual(await ev(`Array.from(document.querySelectorAll('[data-reader-name]'),x=>x.textContent.trim())`),['Cytotec','Vibramycin','Flagyl']);
+    assert.match(rows[1].text,/100/);
+    assert.match(rows[2].text,/500/);
+    const text=await ev('document.body.innerText');
+    assert.doesNotMatch(text,/100mghr|Gcat|Gyno Cost|Unconfirmed number or strength/i);
+        assert.equal(await ev(`document.querySelectorAll('[data-strength-evidence],[data-strength-single]').length`),0);
+    assert.match(await ev('document.body.innerText'),/سيتوتيك/);
+  }else if(partialRate){
     assert.equal(rows.length,3);
   }else if(outage){
-    assert.equal(rows.length,0);
+    // A read that succeeded is never thrown away because the rest hit an outage.
+    for(let i=0;i<24&&!rows.length;i++){await sleep(500);rows=await ev(`[...document.querySelectorAll('[data-reader-row]')].map(x=>({text:x.innerText,editable:!!x.querySelector('input')}))`)||[];}
+    assert.ok(rows.length>=1,JSON.stringify(rows));
     assert.match(await ev('document.body.innerText'),/جوجل مش مستجيبة دلوقتي، جرّب تاني بعد شوية/);
-    assert.equal(await ev(`document.querySelectorAll('[data-reader-failed],[data-photo-unclear],[data-rx-possibilities]').length`),0);
+    assert.equal(await ev(`!!document.querySelector('[data-photo-unclear]')`),false);
   }else if(partialOutput){
     assert.equal(rows.length,3);
     assert.ok(rows.every(x=>!x.text.includes('[غير واضح]')));
@@ -259,15 +277,16 @@ try {
   assert.ok(rows.some(x=>x.text.includes('Augmentin')&&!x.text.includes('القراءات متفقة')&&!x.editable));
   for (const name of ['sofin cli','melingate cap']) assert.ok(rows.some(x=>x.text.includes(name)&&x.text.includes('مش لاقي في الكاتالوج')&&x.editable));
   for (const name of ['Rivan balymil','Nevoi chi']) assert.ok(rows.some(x=>x.text.includes(name)&&x.text.includes('القراءات متقاربة')&&!x.text.includes('[غير واضح]')));
-  assert.ok(rows[6].text.includes('غير مؤكد')&&rows[6].text.includes('150')&&rows[6].editable);
+  assert.ok(rows[6].text.includes('150')&&rows[6].editable);
   for (const row of rows.filter(r=>r.text.includes('[غير واضح]'))) assert.doesNotMatch(row.text,/القراءات متفقة|القراءات متقاربة/);
   assert.doesNotMatch(rows[5].text,/القراءات متفقة|القراءات متقاربة/);
-  assert.ok(rows[5].text.includes('القراءات اختلفت في التركيز')&&rows[5].text.includes('غير مؤكد')&&/120/.test(rows[5].text)&&/180/.test(rows[5].text));
+  assert.match(rows[5].text,/القراءات اختلفت في الرقم أو وحدة التركيز/);assert.ok(/120/.test(rows[5].text)&&/180/.test(rows[5].text));
+  assert.match(rows[6].text,/رقم أو تركيز غير مؤكد، راجعه: /);
   assert.ok(rows.some(x=>x.text.includes('Concor')&&x.text.includes('القراءات متفقة')&&!x.editable));
   const text=await ev('document.body.innerText');
   assert.doesNotMatch(text, /sofa ananas|melatex|balkis|blemil|كونازول|Augmenten|Augmentan/i);
   }
-  if(!replay&&!misread&&!wordwise&&!hard&&!alternatives&&!partialRate&&!outage&&!partialOutput&&!duplicates&&!shelfscan&&scenario!=='partial'){
+  if(!replay&&!misread&&!wordwise&&!hard&&!alternatives&&!partialRate&&!reference&&!outage&&!partialOutput&&!duplicates&&!shelfscan&&scenario!=='partial'){
   const badges=await ev(`Array.from(document.querySelectorAll('[data-reader-agreement]'), badge=>{
     const row=badge.closest('[data-reader-row]'), name=badge.nextElementSibling;
     return {row:row?.getAttribute('data-reader-row'),name:name?.getAttribute('data-reader-name'),
@@ -287,8 +306,10 @@ try {
   assert.equal(await ev(`document.querySelector('[data-reader-row="1"] [data-reader-name]').innerText`),'Concor');
   }
   if (process.env.SCREENSHOT) {
-    await ev("([...document.querySelectorAll('.rs-warn')].find(x=>x.textContent.includes('جوجل مش مستجيبة'))||document.querySelector('[data-reader-failed]')||document.querySelector('[data-photo-unclear]')||document.querySelector('[data-reader-agreement]')||document.querySelector('[data-reader-row=\"4\"]')).scrollIntoView({block:'center'})");
-    const shot=await send('Page.captureScreenshot',{format:'png'});
+    if(reference){await ev("document.scrollingElement.scrollTop=0");await sleep(250);}
+    else await ev("([...document.querySelectorAll('.rs-warn')].find(x=>x.textContent.includes('جوجل مش مستجيبة'))||document.querySelector('[data-reader-failed]')||document.querySelector('[data-photo-unclear]')||document.querySelector('[data-reader-agreement]')||document.querySelector('[data-reader-row=\"4\"]')).scrollIntoView({block:'center'})");
+    const size=await ev("({w:Math.max(document.scrollingElement.scrollWidth,390),h:document.scrollingElement.scrollHeight})");
+    const shot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width:390,height:Math.min(size.h,3000),scale:1}});
     fs.writeFileSync(process.env.SCREENSHOT,Buffer.from(shot.result.data,'base64'));
   }
   console.log('PASS',scenario,'attempts:',requests.length,'gaps:',requests.slice(1).map((t,k)=>Math.round(t-requests[k])),'ms');
