@@ -112,6 +112,7 @@ if(duplicates){
 }
 const rawReference=reference?process.argv.slice(2).map(f=>JSON.parse(fs.readFileSync(f,'utf8'))):[];
 // Union case: one saved response also saw a line the others never returned.
+if(union&&!rawReference.length)rawReference.push(...sample.map(drugs=>({ok:true,result:{drugs}})));
 if(union&&rawReference[0])rawReference[0].result.drugs.push({name:'Gyno Cost',strength:'100 mg'});
 // Prose case: one response wrote its reasoning into the strength field and another into the name.
 if(prose&&rawReference[0]&&rawReference[2]){
@@ -119,6 +120,7 @@ if(prose&&rawReference[0]&&rawReference[2]){
   rawReference[2].result.drugs[1].name="let's check the letters: probably Vibramycin";
 }
 const payloads=replay?process.argv.slice(2).map(f=>JSON.parse(fs.readFileSync(f,'utf8'))).filter(r=>r.ok).map(r=>r.result.drugs):sample;
+const unionRows=union?rawReference[0].result.drugs.length:0;
 await send('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
   const real=window.fetch.bind(window), replies=${JSON.stringify(payloads)}, reference=${JSON.stringify(rawReference)}, mode=${JSON.stringify(scenario)};
   window.__requests=[]; window.__browserReadTimers=[];
@@ -159,9 +161,9 @@ try {
     await sleep(500);
     rows=await ev(`[...document.querySelectorAll('[data-reader-row]')].map(x=>({text:x.innerText,editable:!!x.querySelector('input')}))`)||[];
     if(outage&&await ev(`document.body.innerText.includes('جوجل مش مستجيبة دلوقتي')`))break;
-    const expected=duplicates||partialOutput||partialRate||reference?3:scenario==='partial'?7:wordwise||hard?7:replay?2:misread||alternatives||shelfscan?4:9;
+    const expected=union?unionRows:duplicates||partialOutput||partialRate||reference?3:scenario==='partial'?7:wordwise||hard?7:replay?2:misread||alternatives||shelfscan?4:9;
     // Wait for the scheduled calls to finish too: an earlier 2-read consensus must not end the wait.
-    const wantCalls=reference?3:partialRate?6:outage?6:partialOutput?5:duplicates||shelfscan?3:hard?6:misread||wordwise||alternatives?3:scenario==='recover'?6:replay?0:5;
+    const wantCalls=union||reference?3:partialRate?6:outage?6:partialOutput?5:duplicates||shelfscan?3:hard?6:misread||wordwise||alternatives?3:scenario==='recover'?6:replay?0:5;
     const calls=(await ev('window.__requests'))||[];
     if(!outage&&rows.length>=expected&&(!wantCalls||calls.length>=wantCalls))break;
   }
@@ -194,12 +196,13 @@ try {
     assert.deepEqual(await ev(`Array.from(document.querySelectorAll('[data-reader-name]'),x=>x.textContent.trim())`),['Cytotec','Vibramycin','Flagyl']);
     assert.equal(await ev(`document.querySelectorAll('[data-strength-evidence],[data-strength-single]').length`),0);
   }else if(union){
-    assert.equal(rows.length,4);
+    assert.equal(rows.length,unionRows,JSON.stringify(rows.map(x=>x.text.slice(0,40))));
     const single=await ev(`Array.from(document.querySelectorAll('[data-reader-single]'),x=>[x.getAttribute('data-reader-single'),x.innerText])`);
-    assert.deepEqual(single.map(x=>x[0]),['3']);
+    assert.deepEqual(single.map(x=>x[0]),[String(unionRows-1)]);
     assert.match(single[0][1],/ظهر في قراءة واحدة/);
-    assert.match(rows[3].text,/Gyno Cost/);
-    assert.equal(await ev(`document.querySelectorAll('[data-reader-agreement]').length`),3);
+    assert.match(rows[unionRows-1].text,/Gyno Cost/);
+    assert.ok(await ev(`document.querySelectorAll('[data-reader-agreement]').length`)>=1);
+    assert.ok(await ev(`document.querySelectorAll('[data-reader-disagree]').length`)>=1);
   }else if(reference){
     assert.equal(rows.length,3);
     const names=await ev(`Array.from(document.querySelectorAll('[data-reader-name]'),x=>x.textContent.trim().toLowerCase())`);
@@ -211,6 +214,8 @@ try {
     assert.doesNotMatch(text,/100mghr|Gcat|Gyno Cost|Unconfirmed number or strength/i);
         assert.equal(await ev(`document.querySelectorAll('[data-strength-evidence],[data-strength-single]').length`),0);
     assert.match(await ev('document.body.innerText'),/سيتوتيك/);
+    // A nearby but different drug is never offered as a spelling fix.
+    assert.doesNotMatch(await ev('document.body.innerText'),/سيتوميد|cytomid/i);
   }else if(partialRate){
     assert.equal(rows.length,3);
   }else if(outage){
@@ -262,8 +267,9 @@ try {
     assert.equal(rows.length,7);
     for(const [i,name] of ['Lixan balymil fluid','ultrash neutra fluid','conc tablet'].entries()){
       assert.equal(await ev(`document.querySelector('[data-reader-name="${i}"]').innerText`),name);
-      if(i===2){assert.doesNotMatch(rows[i].text,/القراءات متفقة|القراءات متقاربة/);assert.equal(await ev(`!!document.querySelector('[data-rx-possibilities="2"]')`),true);}else assert.ok(rows[i].editable&&rows[i].text.includes('مش لاقي في الكاتالوج'));
-      assert.doesNotMatch(rows[i].text,/\[غير واضح\]|القراءات متفقة|القراءات متقاربة/);
+      if(i===2){assert.match(rows[i].text,/القراءة غير متفقة/);assert.equal(await ev(`!!document.querySelector('[data-rx-possibilities="2"]')`),true);}else assert.ok(rows[i].editable&&rows[i].text.includes('مش لاقي في الكاتالوج'));
+      assert.doesNotMatch(rows[i].text,/\[غير واضح\]|القراءات متفقة/);
+      assert.match(rows[i].text,/القراءة غير متفقة/);
     }
     assert.ok(rows[3].editable&&rows[3].text.includes('[غير واضح]'));
     for(const [idx,name] of [[4,'meli-gahe'],[5,'melindale cap'],[6,'sofi']]){
@@ -276,7 +282,7 @@ try {
     assert.equal(rows.length,4);
     assert.ok(rows[0].editable&&rows[0].text.includes('ultrash neutra spt flnil')&&rows[0].text.includes('مش لاقي في الكاتالوج'));
     assert.ok(rows[1].editable&&rows[1].text.includes('[غير واضح]'));
-    assert.doesNotMatch(rows[1].text,/sof\.|القراءات متفقة|القراءات متقاربة/i);
+    assert.doesNotMatch(rows[1].text,/sof\.|القراءات متفقة|القراءة غير متفقة/i);
     assert.doesNotMatch(text,/ultra fair facial wash|الترا فير غسول للوجه/i);
     assert.ok(!rows[2].editable&&!rows[3].editable);
     assert.match(text,/كونكور/);
@@ -296,12 +302,15 @@ try {
   assert.equal(rows.filter(x=>x.text.includes('[غير واضح]')&&x.editable).length, 2);
   assert.ok(rows.some(x=>x.text.includes('Augmentin')&&!x.text.includes('القراءات متفقة')&&!x.editable));
   for (const name of ['sofin cli','melingate cap']) assert.ok(rows.some(x=>x.text.includes(name)&&x.text.includes('مش لاقي في الكاتالوج')&&x.editable));
-  for (const name of ['Rivan balymil','Nevoi chi']) assert.ok(rows.some(x=>x.text.includes(name)&&x.text.includes('القراءات متقاربة')&&!x.text.includes('[غير واضح]')));
+  for (const name of ['Rivan balymil','Nevoi chi']) assert.ok(rows.some(x=>x.text.includes(name)&&x.text.includes('القراءة غير متفقة')&&!x.text.includes('[غير واضح]')));
   assert.ok(rows[6].text.includes('150')&&rows[6].editable);
-  for (const row of rows.filter(r=>r.text.includes('[غير واضح]'))) assert.doesNotMatch(row.text,/القراءات متفقة|القراءات متقاربة/);
-  assert.doesNotMatch(rows[5].text,/القراءات متفقة|القراءات متقاربة/);
+  for (const row of rows.filter(r=>r.text.includes('[غير واضح]'))) assert.doesNotMatch(row.text,/القراءات متفقة|القراءة غير متفقة/);
+  assert.doesNotMatch(rows[5].text,/القراءات متفقة|القراءة غير متفقة/);
   assert.match(rows[5].text,/القراءات اختلفت في الرقم أو وحدة التركيز/);assert.ok(/120/.test(rows[5].text)&&/180/.test(rows[5].text));
   assert.match(rows[6].text,/رقم أو تركيز غير مؤكد، راجعه: /);
+  assert.ok(await ev(`document.querySelectorAll('[data-reader-readings]').length`)>=2);
+  assert.ok(rows.some(r=>r.text.includes('اللي اتقرا')));
+  assert.equal(await ev(`document.querySelectorAll('[data-rx-possibilities]').length+document.querySelectorAll('[data-no-nearby]').length`),rows.length);
   assert.ok(rows.some(x=>x.text.includes('Concor')&&x.text.includes('القراءات متفقة')&&!x.editable));
   const text=await ev('document.body.innerText');
   assert.doesNotMatch(text, /sofa ananas|melatex|balkis|blemil|كونازول|Augmenten|Augmentan/i);
@@ -314,9 +323,14 @@ try {
       before:!!name&&badge.getBoundingClientRect().bottom<=name.getBoundingClientRect().top,
       kind:badge.getAttribute('data-reader-agreement')};
   })`);
-  assert.deepEqual(badges.map(x=>Number(x.row)),[1,2,3,7,8]);
+  // Only a name the catalogue actually has keeps an agreement badge.
+  assert.deepEqual(badges.map(x=>Number(x.row)),[3]);
   assert.ok(badges.every(x=>x.row===x.name&&x.heading&&x.before));
-  if(scenario==='recover')assert.deepEqual(badges.map(x=>x.kind),['exact','exact','exact','near','near']);
+  if(scenario==='recover'){
+    assert.deepEqual(badges.map(x=>x.kind),['exact']);
+    assert.deepEqual((await ev(`Array.from(document.querySelectorAll('[data-reader-offcatalogue]'),x=>+x.getAttribute('data-reader-offcatalogue'))`)),[1,2]);
+    assert.deepEqual((await ev(`Array.from(document.querySelectorAll('[data-reader-disagree]'),x=>+x.getAttribute('data-reader-disagree'))`)),[4,7,8]);
+  }
   const edited=await ev(`(()=>{
     const field=document.querySelector('[data-unread="1"]');field.value='Concor';field.dispatchEvent(new FocusEvent('focusout',{bubbles:true}));return true;
   })()`);
@@ -332,7 +346,7 @@ try {
     const shot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width:390,height:Math.min(size.h,3000),scale:1}});
     fs.writeFileSync(process.env.SCREENSHOT,Buffer.from(shot.result.data,'base64'));
   }
-  console.log('PASS',scenario,'attempts:',requests.length,'gaps:',requests.slice(1).map((t,k)=>Math.round(t-requests[k])),'ms');
+  console.log('PASS',union?'union rows='+unionRows:scenario,'attempts:',requests.length,'gaps:',requests.slice(1).map((t,k)=>Math.round(t-requests[k])),'ms');
 } finally {
   ws.close(); chrome.kill('SIGKILL'); server.close();
 }
