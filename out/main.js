@@ -77,7 +77,16 @@ Error generating stack: `+l.message+`
   // A disputed price shows no number: the sources disagree, so no figure is settled.
   // The records stay here so a later confirmed number returns with its source and date.
   "detronin 0.1% syrup 120ml":{p:25,reg:"22972",s:"pharonline.com",d:"2026-12-17",note:1},
-  "lipidnorm co 10/10mg 30 f.c. tabs":{p:106.5,reg:"27578",s:"pharonline.com",d:"2026-12-17"}
+  "lipidnorm co 10/10mg 30 f.c. tabs":{p:106.5,reg:"27578",s:"pharonline.com",d:"2026-12-17"},
+  // Confirmed by two sources on the same pack (batch 2026-12-25).
+  "navigomina spray 60 ml":{p:185,s:"EgyptMeds + Dose Drugs",d:"2026-12-23"},
+  "vastlase syrup 90 ml":{p:95,s:"EgyptMeds + Dose Drugs",d:"2026-12-23"},
+  "epicomb topical cream 15 gm":{p:42,s:"EgyptMeds + Dose Drugs",d:"2026-12-24"},
+  "blanka-s cream 40 gm":{p:169,s:"EgyptMeds + Dose Drugs",d:"2026-12-26"},
+  "gelinose delicate moisturuzing gel 20gm":{p:60,s:"EgyptMeds + Dose Drugs",d:"2026-12-26"},
+  "bone cal 500mg 30 tab":{p:70,s:"EgyptMeds + Dose Drugs",d:"2026-12-26"},
+  "protostop 500mg 6 f.c. tab":{p:28,s:"EgyptMeds + Dose Drugs",d:"2026-12-26"},
+  "taolana 10.000 i.u. 20 f.c. tabs":{p:150,s:"EgyptMeds + Dose Drugs",d:"2026-12-26"}
  },SRC={},DISPUTED={};
  var keep=[],hidden=[];
  for(var i=0;i<rb.length;i++){
