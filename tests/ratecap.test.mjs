@@ -68,7 +68,7 @@ if (!/TRIES=1/.test(SRC)) fail.push('a single read still retries on its own');
 if (!/shefa\.quota\.v1/.test(SRC)) fail.push('the app keeps no count of what it has spent today');
 const counting = `(() => { window.__REQ=[]; const of=window.fetch;
   window.fetch = async function (u, o) { const url = String(u && u.url || u);
-    if (url.indexOf('shefa-reader.shefa-pharmacy.workers.dev') < 0) return of.apply(this, arguments);
+    if (url.indexOf('shefa-reader.halqanoor.workers.dev') < 0) return of.apply(this, arguments);
     window.__REQ.push(Date.now());
     return new Response(JSON.stringify({ ok:false, error:'quota' }), { status: 429, headers: { 'content-type': 'application/json' } });
   }; })()`;

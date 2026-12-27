@@ -37,7 +37,7 @@ await send('Page.enable'); await send('Runtime.enable'); await send('DOM.enable'
 await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
 const stub = `(() => { const of = window.fetch;
   window.fetch = async function (u, o) { const url = String(u && u.url || u);
-    if (url.indexOf('shefa-reader.shefa-pharmacy.workers.dev') < 0) return of.apply(this, arguments);
+    if (url.indexOf('shefa-reader.halqanoor.workers.dev') < 0) return of.apply(this, arguments);
     const lines = window.__LINES || ${JSON.stringify(LINES.map(n=>[n,'']))};
     const drugs = lines.map(l => ({ name: l[0], strength: l[1] || '', confidence: 'high', form: '', expiry: '', starts: '', ends: '', letters: 0, illegible: false }));
     return new Response(JSON.stringify({ ok: true, model: 'test', result: { drugs, labs: [] } }), { status: 200, headers: { 'content-type': 'application/json' } });

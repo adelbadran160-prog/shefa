@@ -84,7 +84,7 @@ for (const [inp, want] of Object.entries(units)) {
 // come out whole.
 const stub2 = `(() => { const of = window.fetch;
   window.fetch = async function (u, o) { const url = String(u && u.url || u);
-    if (url.indexOf('shefa-reader.shefa-pharmacy.workers.dev') < 0) return of.apply(this, arguments);
+    if (url.indexOf('shefa-reader.halqanoor.workers.dev') < 0) return of.apply(this, arguments);
     return new Response(JSON.stringify({ ok: false, error: 'offline test' }), { status: 500, headers: { 'content-type': 'application/json' } });
   }; })()`;
 await send('Page.addScriptToEvaluateOnNewDocument', { source: stub2 });

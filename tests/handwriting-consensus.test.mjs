@@ -126,7 +126,7 @@ await send('Page.addScriptToEvaluateOnNewDocument',{source:`(() => {
   window.__requests=[]; window.__browserReadTimers=[];
   const set=window.setTimeout.bind(window);window.setTimeout=(fn,ms,...args)=>{if(ms>=75000&&ms<=78000)window.__browserReadTimers.push(ms);return set(fn,ms,...args);};
   window.fetch=(u,o)=>{
-    if(!String(u?.url||u).startsWith('https://shefa-reader.shefa-pharmacy.workers.dev'))return real(u,o);
+    if(!String(u?.url||u).startsWith('https://shefa-reader.halqanoor.workers.dev'))return real(u,o);
     const n=window.__requests.push(performance.now())-1;
     const respond=(body,status,headers={})=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json',...headers}});
     if(mode==='reference')return Promise.resolve(respond(reference[n]||{ok:false},reference[n]?200:500));

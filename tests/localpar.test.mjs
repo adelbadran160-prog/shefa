@@ -65,7 +65,7 @@ console.log('fastum 50 g visible: ' + /50 gm/i.test(fastum));
 const FIX = path.join(ROOT, 'tests/fixtures/rx-phone.png');
 const slow = `(() => { const of = window.fetch;
   window.fetch = async function (u, o) { const url = String(u && u.url || u);
-    if (url.indexOf('shefa-reader.shefa-pharmacy.workers.dev') < 0) return of.apply(this, arguments);
+    if (url.indexOf('shefa-reader.halqanoor.workers.dev') < 0) return of.apply(this, arguments);
     await new Promise(r=>setTimeout(r,5000));
     return new Response(JSON.stringify({ ok: false, error: 'slow' }), { status: 502, headers: { 'content-type': 'application/json' } });
   }; })()`;

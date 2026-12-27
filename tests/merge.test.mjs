@@ -34,7 +34,7 @@ await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, devi
 
 const stub = `(() => { const of = window.fetch;
   window.fetch = async function (u, o) { const url = String(u && u.url || u);
-    if (url.indexOf('shefa-reader.shefa-pharmacy.workers.dev') < 0) return of.apply(this, arguments);
+    if (url.indexOf('shefa-reader.halqanoor.workers.dev') < 0) return of.apply(this, arguments);
     const drugs = [
       { name: 'Concor', strength: '5 mg', confidence: 'high', form: '', expiry: '', starts: '', ends: '', letters: 0, illegible: false },
       { name: 'concor', strength: '5mg', confidence: 'high', form: '', expiry: '', starts: '', ends: '', letters: 0, illegible: false },

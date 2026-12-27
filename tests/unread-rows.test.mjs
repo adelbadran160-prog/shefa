@@ -38,7 +38,7 @@ const fail = [];
 const LINES = ['panadol advance 500 mg', 'note: take after food', 'see below -> continue', 'zafronil هذا غير موجود بصيغة واضحة'];
 const stub = `(() => { const of = window.fetch;
   window.fetch = async function (u, o) { const url = String(u && u.url || u);
-    if (url.indexOf('shefa-reader.shefa-pharmacy.workers.dev') < 0) return of.apply(this, arguments);
+    if (url.indexOf('shefa-reader.halqanoor.workers.dev') < 0) return of.apply(this, arguments);
     const drugs = ${JSON.stringify(LINES)}.map(n => ({ name: n, strength: '', confidence: 'high', form: '', expiry: '', starts: '', ends: '', letters: 0, illegible: false }));
     return new Response(JSON.stringify({ ok: true, model: 'test', result: { drugs, labs: [] } }), { status: 200, headers: { 'content-type': 'application/json' } });
   }; })()`;
