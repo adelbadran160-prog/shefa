@@ -361,7 +361,7 @@ async function Dc(a,i="rx",session){
    const left=deadline-Date.now();if(left<1500)break;
    if(session){if(session.sent>=6||session.file!==SHEFA_LAST_FILE)throw new Error("page-limit");session.sent++;if(k>0)session.retries++;}
    const ctl=new AbortController();to=setTimeout(()=>ctl.abort(),Math.min(session?75000:40000,left));
-   const c=await fetch(gt,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({image:t,mime:"image/jpeg",mode:i}),signal:ctl.signal});
+   const c=await fetch(gt,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({image:String(t).replace(/^data:[^,]*,/,""),mime:"image/jpeg",mode:i}),signal:ctl.signal});
    let m={};try{m=await c.json()}catch(e){if(ctl.signal.aborted)throw e;}
    const ok=c.ok&&m.ok===true;
    const gemini=Array.isArray(m.readers)?m.readers.find(r=>r&&r.reader==="gemini"):null;
