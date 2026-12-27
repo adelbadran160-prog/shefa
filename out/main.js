@@ -223,7 +223,7 @@ function Xd({items:a,L:i}){let e=i==="ar",[D,t]=(0,Oa.useState)(null);(0,Oa.useE
 function __rxHasWord(text){return /\p{L}{3,}/u.test(String(text||""))}
 function __rxUnclear(text){return /غير\s+(?:واضح|مقروء)|\b(?:unclear|illegible)\b/i.test(String(text||""))}
 function __rxReadableName(text){
- const s=String(text||"").trim();return /^\p{L}{4,}/u.test(s)&&!/[\p{P}\p{S}]$/u.test(s)&&!__rxUnclear(s);
+ const raw=String(text||"").trim(),s=raw.replace(/^\p{L}\.\s*/u,"");return /^\p{L}{4,}/u.test(s)&&!/[\p{P}\p{S}]$/u.test(s)&&!__rxUnclear(s);
 }
 function __rxCataloguePrefix(name){
  const first=x=>__rxN(String(x||"").trim().split(/\s+/)[0].replace(/[-‐‑–'’]/g,""));
@@ -281,7 +281,7 @@ async function __lrRead(f,g){var ls=[];for(var k=0;k<3;k++){var t=await (__lrCha
  const PEEL=v=>{let s=T(v);let form="",strength="",pack="";const FW=/^(?:tab|tabs|tablet|tablets|cap|caps|capsule|capsules|susp|suspension|syr|syrup|drop|drops|supp|suppositor(?:y|ies)|cream|ointment|gel|inj|injection|sachet|sachets|spray|inhaler|solution|lotion|f\.c\.?|fc|er|xr)$/i;const NW=/^\d{1,3}$/;const UW=/^\d+(?:\.\d+)?(?:mg|g|ml|mcg|iu|%)?$/i;for(let i=0;i<4;i++){let w=s.split(" ").filter(Boolean);if(w.length<=4)break;let last=w[w.length-1].replace(/[.,;]/g,"");if(FW.test(last)){form=form||last;w.pop();s=w.join(" ");continue}if(NW.test(last)){pack=pack||last;w.pop();s=w.join(" ");continue}if(UW.test(last)){strength=strength||last;w.pop();s=w.join(" ");continue}break}return{name:s,form,strength,pack}};const NAME=v=>{const s=T(v);if(!s||s.length>48)return "";if(/(?:^|\s)(?:هذا|هذه|هذة|غير|موجود|موجودة|واضح|واضحة|صيغة|رسمية|يرجى|ملاحظة|المريض|للتوضيح|كالتالي)(?:\s|$)/.test(s))return "";
   if(/\s(?:wait|error|sorry|note|json|output|schema)\b/i.test(s))return "";
   if(/->|=>|[{}\[\]<>|]/.test(s))return "";
-  if(/[.!?;:]\s/.test(s))return "";
+  if(/[.!?;:]\s/.test(s.replace(/^\p{L}\.\s*/u,"")))return "";
   if(s.split(" ").length>8)return "";
   if(!/^[\p{L}\p{N}][\p{L}\p{N}\s.'\/+-]*$/u.test(s))return "";
   if((s.match(/\p{L}/gu)||[]).length<2)return "";
@@ -310,7 +310,7 @@ async function __lrRead(f,g){var ls=[];for(var k=0;k<3;k++){var t=await (__lrCha
  const out=u&&typeof u==="object"?u:{};
  const drugs=Array.isArray(out.drugs)?out.drugs:[];
  out.drugs=drugs.map(raw=>{const o=raw&&typeof raw==="object"?raw:{};
-  const _p=PEEL(o.name);const d={name:NAME(_p.name),strength:STR(o.strength)||(_p.strength?STR(_p.strength):""),form:mode==="box"?FORM(o.form||_p.form):"",instruction:"",expiry:EXP(o.expiry),starts:LET(o.starts,4),ends:LET(o.ends,3),letters:NUM(o.letters),illegible:o.illegible===true,raw:T(o.name).slice(0,60),pack:String(_p.pack||""),packForm:String(_p.form||"")};
+  const _p=PEEL(String(o.name||"").replace(/^\s*\d{1,2}\s*[)\].\-]\s+/,""));const d={name:NAME(_p.name),strength:STR(o.strength)||(_p.strength?STR(_p.strength):""),form:mode==="box"?FORM(o.form||_p.form):"",instruction:"",expiry:EXP(o.expiry),starts:LET(o.starts,4),ends:LET(o.ends,3),letters:NUM(o.letters),illegible:o.illegible===true,raw:T(o.name).slice(0,60),pack:String(_p.pack||""),packForm:String(_p.form||"")};
    // Drop a field the model filled with prose; the row itself stays, the junk does not.
    if(__rxProse(o.name)||__rxProse(_p.name)){d.name="";d.raw="";d.illegible=true;}
    if(__rxProse(String(o.strength||""))){d.strength="";d.readStrength="";}
@@ -397,10 +397,10 @@ async function Dc(a,i="rx",session){
  const t=String(value||"").trim();if(!t)return false;
  if(t.length>40)return true;
  if(/(?:^|\s)(?:let'?s|check|checking|letters?|abbreviation|similar|starts?|ends?|probably|maybe|likely|thought|thinking|therefore|thus|the name|this is|it is)(?:\s|$)/i.test(t))return true;
- const marks=(t.match(/[.,;:!?()"\u201c\u201d]/g)||[]).length;
- if(marks>1)return true;
+ const marks=(t.match(/[.,;:!?"\u201c\u201d]/g)||[]).length;
+ if(marks>=3)return true;
  if(/\.$/.test(t)&&!/^[A-Za-z][A-Za-z-]{1,}\s+[Tt]\.$/.test(t))return true;
- if(!/^[\p{Script=Latin}\p{Script=Arabic}0-9 .%/+\-]+$/u.test(t))return true;
+ if(!/^[\p{Script=Latin}\p{Script=Arabic}0-9 .%/+()\-]+$/u.test(t))return true;
  return false;
 }
 function __rxNameForVote(text){
@@ -500,7 +500,7 @@ function __rxVote(reads,requested,minVotes){
   });
   aligned.forEach((g,i)=>{g.row=i;groups.push(g);});
  }
- const usable=u=>!u.illegible&&__rxReadableName(__rxNameForVote(u.name))&&__rxReadableName(__rxNameForVote(raw(u)));
+ const usable=u=>!u.illegible&&__rxReadableName(__rxNameForVote(u.name))&&__rxReadableName(__rxNameForVote(String(u.raw||"").replace(/^\s*\d{1,2}\s*[)\].\-]\s+/,"")));
  const normal=w=>w.toLowerCase();
  const lex=(a,b)=>a<b?-1:a>b?1:0;
  const dist=(a,b)=>__rxEd(normal(a),normal(b));
@@ -547,7 +547,7 @@ function __rxVote(reads,requested,minVotes){
   const input=clean.map(u=>__rxNameForVote(u.name).split(/\s+/)).sort((a,b)=>b.length-a.length||lex(a.join(" "),b.join(" ")));
   const first=voteWord(input.map(w=>w[0]),true);
   // Don't promote a later word into the name when the first word is unclear.
-  if(!first)return {readings,disagree:readings.length>1,name:"",strength:"",strengthEvidence,strengthSingle,matchable:false,illegible:true,raw:unclear,votes:0};
+  if(!first)return {readings,disagree:readings.length>1,name:"",strength:"",strengthEvidence,strengthSingle,matchable:false,illegible:true,raw:(g.items.map(u=>String(u.raw||u.name||"").trim()).find(Boolean)||unclear),votes:0};
   // Anchor on the first word. Align the rest so one missing word doesn't shift the entire line.
   const aligned=input.reduce((cols,w)=>align(cols,w.slice(1)),[]);
   const rest=aligned.map(tokens=>voteWord(tokens));
@@ -582,7 +582,9 @@ async function Vb(a,i=3){
  const batch=async n=>{session.deadline=Date.now()+100000;return (await Promise.allSettled(Array.from({length:n},()=>Dc(a,"rx",session))))
   .filter(r=>r.status==="fulfilled").map(r=>r.value);};
  const first=await batch(i),initial=__rxVote(first,first.length);
- const needsAnother=__rxPoor(initial);
+ // Spend three more reads only when the three could not settle two lines between them.
+ const spread=first.length>=2?initial.drugs.filter(d=>d.singleRead===true||!d.name).length:0;
+ const needsAnother=spread>=2;
  const more=needsAnother&&session.file===SHEFA_LAST_FILE?Math.min(3,6-session.sent):0;
  const second=more?await batch(more):[];
  const result=__rxPageVote(first,second);
@@ -748,7 +750,7 @@ ga(M),La(H);{let ta=[];M.drugs.forEach((G,ve)=>{
  ea==="rx"&&na.reportedCalls>0?d.default.createElement("div",{className:"rs-note","data-provider-attempts":na.providerAttempts,"data-provider-failures":na.providerFailures},a==="ar"?("محاولات Gemini المبلّغ عنها: "+na.providerAttempts+"، اللي فشل منها: "+na.providerFailures+"."+(na.reportedCalls<na.networkCalls?" الرقم ده للردود اللي فيها بيانات المحاولات بس.":"")):("Reported Gemini attempts: "+na.providerAttempts+", failed: "+na.providerFailures+"."+(na.reportedCalls<na.networkCalls?" Counts cover only responses with attempt data.":""))):ea==="rx"&&na.networkCalls>0&&!na.networkFailures?d.default.createElement("div",{className:"rs-note","data-reader-calls":na.networkCalls},a==="ar"?"عدد طلبات التطبيق: "+na.networkCalls:"App requests: "+na.networkCalls):null,
  ea==="rx"&&na.readerModels?.length?d.default.createElement("small",{className:"rs-note","data-reader-models":na.readerModels.join(",")},a==="ar"?"الموديلات اللي ردّت: ":"Models that replied: ",d.default.createElement("span",{dir:"ltr"},na.readerModels.join(", "))):null,ea==="rx"&&na.photoUnclear?d.default.createElement("div",{className:"rs-note","data-photo-unclear":"1",role:"status"},a==="ar"?"الصورة مش واضحة، جرّب تصورها في نور أحسن":"The photo isn't clear. Try taking it in better light."):null,na.drugs.some(f=>f.name&&!f.strength&&!f.strengthEvidence?.length)&&d.default.createElement("div",{className:"rs-note","data-nostrength":"1",style:{fontWeight:700}},a==="ar"?"فيه سطور من غير تركيز مقروء، راجع التركيز من الورقة قبل التأكيد":"Some lines have no readable strength. Check the photo before confirming"),na.merged&&na.merged.length?d.default.createElement("div",{className:"rs-note","data-merged":String(na.merged.length)},(a==="ar"?"سطور مدمجة (نفس الاسم والتركيز): ":"Merged lines (same name and strength): ")+na.merged.join("، ")):null,(()=>{const _rj=[...new Set(na.drugs.filter(f=>f.rejected).map(f=>f.raw).filter(Boolean))];return _rj.length?d.default.createElement("div",{className:"rs-warn","data-rejected":String(_rj.length),role:"status"},a==="ar"?("فيه "+_rj.length+" سطر القارئ رجّعهم ومقدرناش نستخدمهم كاسم دوا، ومش محسوبين. اكتبهم بنفسك في الخانات اللي تحت: "):("The reader returned "+_rj.length+" line(s) we could not use as a medicine name, so they are not counted. Type them in the boxes below: "),d.default.createElement("b",{dir:"ltr"},_rj.join(" · "))):null})(),na.truncated&&d.default.createElement("div",{className:"rs-note","data-truncated":"1",style:{fontWeight:700}},a==="ar"?"القراءة فيها أكتر من ٤٠ سطر، ومش كلهم معروضين هنا. راجع باقي السطور من الورقة نفسها.":"The reading has more than 40 lines and not all of them are shown here. Check the rest on the paper itself."),na.drugs.map((f,M)=>{let H=ea==="rx"?Ji.filter(G=>G.line===M):[],ta=H.some(G=>G.idx.some(ve=>I.includes(ve)));
 const options=[...new Set(H.flatMap(G=>G.idx||[]))].slice(0,3);
-const nearby=ea==="rx"&&!options.length&&(f.name||__rxHasWord(f.raw||""))?__rxNearest(f.name||f.raw,3):[];
+const nearby=ea==="rx"&&!options.length&&(f.name||__rxHasWord(f.raw||""))?__rxNearest(f.name||f.raw,2):[];
 const readable=!!f.name&&!f.illegible&&!__rxUnclear(f.name), inCatalogue=ea==="rx"&&readable&&!!__rxNameCatalogueRank((f.name||"").split(" ")[0]).name,
  agreement=ea==="rx"&&readable&&!f.partial&&f.votes>=2&&!f.disagree&&inCatalogue&&!(f.strengthEvidence?.length>1);
 const heading=readable?d.default.createElement("div",{"data-reader-heading":M,style:{display:"grid",justifyItems:"start",gap:4}},
