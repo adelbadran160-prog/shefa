@@ -103,7 +103,7 @@ Error generating stack: `+l.message+`
   if(p!=null&&(p===7||p===8.5||p===0)&&prev==null){hidden.push("default price hidden: "+r[0]+" @ "+p);r[5]=null}
   if(FIX[nm]!=null){var fx=FIX[nm];
    if(fx.disputed){r[5]=null;r[6]=null;DISPUTED[nm]=fx;hidden.push("price disputed, no number shown: "+r[0])}
-   else{r[5]=fx.p;r[6]=null;SRC[nm]=fx;hidden.push("price set from source: "+r[0]+" = "+fx.p+" ("+fx.s+", "+fx.d+")")}}
+   else{var prev=r[5];r[5]=fx.p;r[6]=(prev!=null&&prev!==fx.p)?prev:null;SRC[nm]=fx;hidden.push("price set from source: "+r[0]+" = "+fx.p+" (was "+prev+", "+fx.s+", "+fx.d+")")}}
   keep.push(r)
  }
  rb=keep;
