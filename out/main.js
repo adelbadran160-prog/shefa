@@ -93,7 +93,10 @@ Error generating stack: `+l.message+`
   "incera 20 capsule":{p:100,s:"EgyptMeds",d:"2026-12-27"},
   "veno b 20 capsules":{p:210,s:"EgyptMeds",d:"2026-12-27"},
   "vental compositum 200 doses spray":{p:94,s:"EgyptMeds",d:"2026-12-27"},
-  "vental inhaler 100 mcg/dose 200 doses":{p:86,s:"EgyptMeds",d:"2026-12-27"}
+  "vental inhaler 100 mcg/dose 200 doses":{p:86,s:"EgyptMeds",d:"2026-12-27"},
+  // Confirmed on both sources, read 2026-12-29.
+  "noxilorn 8 mg 30 f.c.tab":{p:72,s:"EgyptMeds + Dose Drugs",d:"2026-12-29"},
+  "orgalight cream 50gm":{p:135,s:"EgyptMeds + Dose Drugs",d:"2026-12-29"}
  },SRC={},DISPUTED={};
  var keep=[],hidden=[];
  for(var i=0;i<rb.length;i++){
