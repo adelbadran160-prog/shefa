@@ -82,17 +82,17 @@ Error generating stack: `+l.message+`
   "navigomina spray 60 ml":{p:185,s:"EgyptMeds + Dose Drugs",d:"2026-12-23"},
   "vastlase syrup 90 ml":{p:95,s:"EgyptMeds + Dose Drugs",d:"2026-12-23"},
   "epicomb topical cream 15 gm":{p:42,s:"EgyptMeds + Dose Drugs",d:"2026-12-24"},
-  "blanka-s cream 40 gm":{disputed:1,sources:[{s:"EgyptMeds",d:"2026-12-26"},{s:"Dose Drugs",d:"2026-12-29"}]},
+  "blanka-s cream 40 gm":{p:149,s:"Dose Drugs + dawaagate",d:"2026-12-29"},
   "gelinose delicate moisturuzing gel 20gm":{p:60,s:"EgyptMeds + Dose Drugs",d:"2026-12-26"},
   "bone cal 500mg 30 tab":{p:70,s:"EgyptMeds + Dose Drugs",d:"2026-12-26"},
   "protostop 500mg 6 f.c. tab":{p:28,s:"EgyptMeds + Dose Drugs",d:"2026-12-26"},
   "taolana 10.000 i.u. 20 f.c. tabs":{p:150,s:"EgyptMeds + Dose Drugs",d:"2026-12-26"},
   // Batch 2026-12-28: EgyptMeds rows dated 2026-12-27. The old price on every one matched our row exactly.
-  "albumac cream 75 gm":{disputed:1,sources:[{s:"EgyptMeds",d:"2026-12-27"},{s:"Dose Drugs",d:"2026-12-29"}]},
+  "albumac cream 75 gm":{p:199,s:"Dose Drugs + dawaagate",d:"2026-12-29"},
   "cerebrolysin 215.2mg/ml i.m./i.v. 5 amps (10ml)":{disputed:1,sources:[{s:"EgyptMeds",d:"2026-12-27"},{s:"Dose Drugs",d:"2026-12-29"}]},
-  "incera 20 capsule":{disputed:1,sources:[{s:"EgyptMeds",d:"2026-12-27"},{s:"Dose Drugs",d:"2026-12-29"}]},
-  "veno b 20 capsules":{disputed:1,sources:[{s:"EgyptMeds",d:"2026-12-27"},{s:"Dose Drugs",d:"2026-12-29"}]},
-  "vental compositum 200 doses spray":{disputed:1,sources:[{s:"EgyptMeds",d:"2026-12-27"},{s:"Dose Drugs",d:"2026-12-29"}]},
+  "incera 20 capsule":{p:94,s:"Dose Drugs + dawaagate",d:"2026-12-29"},
+  "veno b 20 capsules":{p:170,s:"Dose Drugs + dawaagate",d:"2026-12-29"},
+  "vental compositum 200 doses spray":{p:80,s:"Dose Drugs + dawaagate",d:"2026-12-29"},
   "vental inhaler 100 mcg/dose 200 doses":{disputed:1,sources:[{s:"EgyptMeds",d:"2026-12-27"},{s:"Dose Drugs",d:"2026-12-29"}]},
   // Confirmed on both sources, read 2026-12-29.
   "noxilorn 8 mg 30 f.c.tab":{p:72,s:"EgyptMeds + Dose Drugs",d:"2026-12-29"},
@@ -106,7 +106,7 @@ Error generating stack: `+l.message+`
   if(p!=null&&(p===7||p===8.5||p===0)&&prev==null){hidden.push("default price hidden: "+r[0]+" @ "+p);r[5]=null}
   if(FIX[nm]!=null){var fx=FIX[nm];
    if(fx.disputed){r[5]=null;r[6]=null;DISPUTED[nm]=fx;hidden.push("price disputed, no number shown: "+r[0])}
-   else{var prev=r[5];r[5]=fx.p;r[6]=(prev!=null&&prev!==fx.p)?prev:null;SRC[nm]=fx;hidden.push("price set from source: "+r[0]+" = "+fx.p+" (was "+prev+", "+fx.s+", "+fx.d+")")}}
+   else{var prev=r[5];r[5]=fx.p;r[6]=(prev!=null&&prev!==fx.p)?prev:(prev===fx.p?r[6]:null);SRC[nm]=fx;hidden.push("price set from source: "+r[0]+" = "+fx.p+" (was "+prev+", "+fx.s+", "+fx.d+")")}}
   keep.push(r)
  }
  rb=keep;
